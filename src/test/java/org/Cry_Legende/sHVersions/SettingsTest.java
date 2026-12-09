@@ -1,0 +1,67 @@
+package org.Cry_Legende.sHVersions;
+
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SettingsTest {
+
+    private static Map<String, Object> yaml(String ressource) throws IOException {
+        try (InputStream in = SettingsTest.class.getResourceAsStream("/" + ressource)) {
+            return new Yaml().load(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    private static Map<String, String> messages() throws IOException {
+        Map<String, String> m = new HashMap<>();
+        yaml("messages.yml").forEach((k, v) -> m.put(k, String.valueOf(v)));
+        return m;
+    }
+
+    @Test
+    void laConfigDuJarSeLit() throws Exception {
+        SHVersions.Settings s = SHVersions.parse(yaml("config.yml"), messages());
+        assertEquals(Set.of("test"), s.serveursIgnores());
+        assertEquals(Set.of("STABLE", "BETA"), s.canaux());
+        assertEquals(LocalTime.of(3, 0), s.heureRedemarrage());
+        assertEquals(List.of(5, 1), s.annonces());
+        assertTrue(s.listeServeurs() && s.refuser() && s.majActive() && s.testDemarrage());
+    }
+
+    @Test
+    void uneHeureSansGuillemetsEstLueEnMinutes() throws Exception {
+        Map<String, Object> config = yaml("config.yml");
+        @SuppressWarnings("unchecked") Map<String, Object> maj = (Map<String, Object>) config.get("mise-a-jour");
+        maj.put("heure-redemarrage", 180);
+        assertEquals(LocalTime.of(3, 0), SHVersions.parse(config, messages()).heureRedemarrage());
+        maj.put("heure-redemarrage", "");
+        assertNull(SHVersions.parse(config, messages()).heureRedemarrage());
+    }
+
+    @Test
+    void lesValeursInvalidesSontRefusees() throws Exception {
+        Map<String, Object> config = yaml("config.yml");
+        @SuppressWarnings("unchecked") Map<String, Object> maj = (Map<String, Object>) config.get("mise-a-jour");
+        maj.put("canaux", List.of());
+        assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
+        maj.put("canaux", List.of("BETA"));
+        maj.put("heure-redemarrage", "trois heures");
+        assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
+        maj.put("heure-redemarrage", "03:00");
+        maj.put("fuseau", "Lune/Base");
+        assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
+    }
+}
