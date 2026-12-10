@@ -20,6 +20,7 @@ Un joueur entre sur le réseau si sa version de Minecraft passe deux portes : le
 - **Liste des serveurs** : la version de Velocity (« Velocity 1.7.2-26.4 ») est remplacée par le texte `liste-serveurs` de `messages.yml`, par exemple « SkyHand supporte 1.19.4 à 26.4 ». Un joueur dont la version n'est pas acceptée le voit en rouge à la place des barres de connexion. Une simple lecture en mémoire à chaque ping.
 - **Connexion** : ce joueur est refusé tout de suite, avant l'authentification, avec `connexion-refusee` (la plage acceptée et sa version), au lieu d'un refus du serveur de jeu. La console le note.
 - **Dernière version de Minecraft refusée par un serveur** : la console le signale une fois par version, avec les serveurs dont le ViaVersion est à mettre à jour.
+- **Serveur qui ne donne pas sa liste** : un ViaVersion en `send-supported-versions: false` ne compte que pour la version du serveur, et toute la plage du réseau tombe à cette seule version. La console le signale une fois par serveur, avec l'option à corriger.
 
 ## Mise à jour de Velocity
 

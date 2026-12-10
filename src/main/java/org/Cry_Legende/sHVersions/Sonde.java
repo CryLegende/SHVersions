@@ -33,8 +33,9 @@ final class Sonde {
     /**
      * @param protocole version du serveur ({@code version.protocol})
      * @param acceptes  protocoles que le serveur laisse entrer
+     * @param liste     le serveur a donné sa liste ({@code supportedVersions}) ; sinon seule sa version compte
      */
-    record Reponse(int protocole, Set<Integer> acceptes) {
+    record Reponse(int protocole, Set<Integer> acceptes, boolean liste) {
     }
 
     private Sonde() {
@@ -101,10 +102,11 @@ final class Sonde {
                 }
             }
         }
-        if (acceptes.isEmpty() && protocole > 0) {
+        boolean liste = !acceptes.isEmpty();
+        if (!liste && protocole > 0) {
             acceptes.add(protocole);
         }
-        return new Reponse(protocole, Set.copyOf(acceptes));
+        return new Reponse(protocole, Set.copyOf(acceptes), liste);
     }
 
     private static void paquet(OutputStream sortie, byte[] donnees) throws IOException {

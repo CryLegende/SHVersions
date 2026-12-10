@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit;
 @Plugin(
     id = "shversions",
     name = "SHVersions",
-    version = "1.0",
+    version = "1.0.1",
     description = "Versions de Minecraft acceptées par le réseau : affichées dans la liste des serveurs, vérifiées à la connexion, et Velocity mis à jour tout seul quand une nouvelle version sort.",
     authors = {"Cry_Legende"}
 )
@@ -112,6 +112,7 @@ public class SHVersions {
         return t;
     });
     private final Map<String, Reponse> reponses = new ConcurrentHashMap<>();
+    private final Set<String> sansListe = ConcurrentHashMap.newKeySet();
     private final MiseAJour miseAJour;
     private final List<ScheduledTask> redemarrage = new ArrayList<>();
     private volatile Settings settings;
@@ -245,6 +246,7 @@ public class SHVersions {
             try {
                 Sonde.Reponse r = Sonde.interroger(serveur.getServerInfo().getAddress(), protocole, SONDE_DELAI_MS);
                 reponses.put(nom, new Reponse(r.acceptes(), Instant.now(), null, null));
+                signalerSansListe(nom, r);
             } catch (IOException e) {
                 // Un serveur éteint (redémarrage) garde sa dernière réponse
                 reponses.compute(nom, (k, avant) -> avant == null
@@ -253,7 +255,23 @@ public class SHVersions {
             }
         }
         reponses.keySet().removeIf(nom -> !presents.contains(nom));
+        sansListe.removeIf(nom -> !presents.contains(nom));
         recalculer();
+    }
+
+    /**
+     * Une fois par serveur : sans la liste de ViaVersion, seule la version du serveur compte et la plage de tout le
+     * réseau s'y réduit. Signalé de nouveau s'il la retire après l'avoir donnée.
+     */
+    private void signalerSansListe(String nom, Sonde.Reponse r) {
+        if (r.liste()) {
+            sansListe.remove(nom);
+        } else if (sansListe.add(nom)) {
+            ProtocolVersion version = ProtocolVersion.getProtocolVersion(r.protocole());
+            logger.warn("{} n'annonce pas les versions qu'il accepte : seule sa version ({}) compte pour le reseau. "
+                + "ViaVersion de ce serveur : send-supported-versions: true", nom,
+                version == ProtocolVersion.UNKNOWN ? "protocole " + r.protocole() : version.getMostRecentSupportedVersion());
+        }
     }
 
     private void recalculer() {
