@@ -49,13 +49,18 @@ record Reglages(boolean actif, int delaiDemarrage, int intervalle, List<String> 
         if (delai < 0) {
             throw new ConfigException("config.yml", "via.delai-demarrage-minutes ne peut pas être négatif");
         }
-        int intervalle = entier(via, "intervalle-minutes", 360, "via");
+        int intervalle = entier(via, "intervalle-minutes", 60, "via");
         if (intervalle < 5) {
             throw new ConfigException("config.yml", "via.intervalle-minutes doit valoir au moins 5");
         }
         List<String> canaux = liste(via.get("canaux"));
         if (canaux.isEmpty()) {
             throw new ConfigException("config.yml", "via.canaux doit nommer au moins un canal (Release)");
+        }
+        for (String canal : canaux) {
+            if (!canal.equalsIgnoreCase("Release") && !canal.equalsIgnoreCase("Snapshot")) {
+                throw new ConfigException("config.yml", "via.canaux : « " + canal + " » inconnu (Release, Snapshot)");
+            }
         }
         String hangar = String.valueOf(sources.get("hangar") == null ? "" : sources.get("hangar")).trim();
         if (hangar.isEmpty() || hangar.endsWith("/")) {

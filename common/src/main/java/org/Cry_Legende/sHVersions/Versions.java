@@ -62,7 +62,8 @@ public final class Versions {
         return m.find() ? Integer.parseInt(m.group(1)) : -1;
     }
 
-    private static String sansBuild(String version) {
+    /** « 5.13.3-SNAPSHOT+1171 » devient « 5.13.3-SNAPSHOT » : ce qui est écrit dans le jar. */
+    public static String sansBuild(String version) {
         return BUILD.matcher(version).replaceFirst("");
     }
 

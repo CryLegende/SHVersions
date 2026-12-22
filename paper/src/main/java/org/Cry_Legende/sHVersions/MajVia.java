@@ -16,14 +16,20 @@ import java.util.stream.Stream;
 
 /**
  * Pose les nouvelles versions de ViaVersion et de ViaBackwards dans le dossier update de Paper, sous le nom du jar en
- * place : Paper les met en service au prochain démarrage, rien ne change avant. Les deux jars sont de la même sortie,
- * vérifiés (empreinte de Hangar, nom et version lus dans le jar) avant d'en poser un seul.
+ * place : Paper les met en service au prochain démarrage, rien ne change avant. Les jars sont vérifiés (empreinte de
+ * Hangar, nom et version lus dans le jar, ViaBackwards retrouve dans ViaVersion tout ce qu'il y appelle) avant d'en
+ * poser un seul. Une paire qui n'a pas démarré est écartée et remplacée par la dernière version publiée.
  */
 final class MajVia {
 
     static final String VIA_VERSION = "ViaVersion";
     static final String VIA_BACKWARDS = "ViaBackwards";
     private static final String PLATEFORME = "PAPER";
+    private static final String PAQUET = "com/viaversion/";
+    private static final String CANAL_SUR = "Release";
+    /** Paires essayées par recherche : au-delà, la prochaine recherche aura du nouveau. */
+    private static final int ESSAIS = 4;
+    private static final String REFUSEES = "via.paires-refusees";
 
     enum Etat { A_JOUR, POSE, NON_OFFICIEL, ERREUR, ABSENT }
 
@@ -40,12 +46,22 @@ final class MajVia {
                  boolean annoncer) {
     }
 
-    /** Jar en place d'un des deux plugins. */
-    record EnPlace(String plugin, Path jar, String version, String enAttente) {
+    /**
+     * Jar en place d'un des deux plugins.
+     *
+     * @param attente   jar qui le remplacera au prochain démarrage, {@code null} s'il n'y en a pas
+     * @param enAttente version de ce jar
+     */
+    record EnPlace(String plugin, Path jar, String version, Path attente, String enAttente) {
 
-        /** Version la plus récente entre le jar en place et celui qui attend le prochain démarrage. */
+        /** Version en service après le prochain démarrage. */
         String effective() {
-            return enAttente != null && Versions.ORDRE.compare(enAttente, version) > 0 ? enAttente : version;
+            return enAttente != null ? enAttente : version;
+        }
+
+        /** Jar en service après le prochain démarrage. */
+        Path jarEffectif() {
+            return attente != null ? attente : jar;
         }
     }
 
@@ -65,6 +81,7 @@ final class MajVia {
     private final Reglages reglages;
     private final Memoire memoire;
     private final Map<Path, CacheJar> cache = new HashMap<>();
+    private volatile boolean enPanne;
 
     MajVia(Path plugins, Path travail, Reglages reglages, Memoire memoire) {
         this.plugins = plugins;
@@ -72,6 +89,11 @@ final class MajVia {
         this.reglages = reglages;
         this.memoire = memoire;
         this.http = new Http(reglages.hotes(), reglages.tailleMax());
+    }
+
+    /** La paire en place n'a pas démarré : la prochaine recherche l'écarte et repose une version publiée. */
+    void signalerPanne() {
+        enPanne = true;
     }
 
     Bilan verifier() throws InterruptedException {
@@ -97,54 +119,77 @@ final class MajVia {
         if (via == null) {
             return bilan(Etat.ABSENT, null, List.of(), "ViaVersion n'est pas installé : rien à suivre", null, false);
         }
-        List<Hangar.Sortie> sortiesVia = Hangar.sorties(http, reglages.hangar(), VIA_VERSION, reglages.canaux(),
-            PLATEFORME);
-        List<Hangar.Sortie> sortiesBackwards = backwards == null ? List.of()
-            : Hangar.sorties(http, reglages.hangar(), VIA_BACKWARDS, reglages.canaux(), PLATEFORME);
-        ChoixVia.Choix choix = ChoixVia.choisir(sortiesVia, sortiesBackwards, via.effective(),
-            backwards == null ? null : backwards.effective());
-        if (!choix.aPoser()) {
-            String attente = via.enAttente() != null || (backwards != null && backwards.enAttente() != null)
-                ? " (posé, actif au prochain démarrage)" : "";
-            return bilan(Etat.A_JOUR, choix.cible(), List.of(), choix.raison() + attente, null, false);
+        List<Hangar.Sortie> sortiesVia = sorties(VIA_VERSION, reglages.canaux());
+        List<Hangar.Sortie> sortiesBackwards = backwards == null ? List.of() : sorties(VIA_BACKWARDS, reglages.canaux());
+        via = exact(via, sortiesVia);
+        backwards = backwards == null ? null : exact(backwards, sortiesBackwards);
+        String enService = via.effective();
+        String backwardsEnService = backwards == null ? null : backwards.effective();
+        boolean attente = via.enAttente() != null || (backwards != null && backwards.enAttente() != null);
+
+        List<ChoixVia.Choix> candidats;
+        if (enPanne && !attente) {
+            refuser(via.version() + " + " + (backwards == null ? "-" : backwards.version()));
+            sortiesVia = sorties(VIA_VERSION, List.of(CANAL_SUR));
+            sortiesBackwards = backwards == null ? List.of() : sorties(VIA_BACKWARDS, List.of(CANAL_SUR));
+            ChoixVia.Choix secours = ChoixVia.secours(sortiesVia, sortiesBackwards, enService, backwardsEnService,
+                refusees());
+            if (secours == null) {
+                return bilan(Etat.ERREUR, null, List.of(), "ViaVersion " + enService + " et ViaBackwards "
+                    + backwardsEnService + " n'ont pas démarré, et aucune autre version publiée n'est disponible", null, true);
+            }
+            candidats = List.of(secours);
+        } else {
+            candidats = enPanne ? List.of() : ChoixVia.candidats(sortiesVia, sortiesBackwards, enService,
+                backwardsEnService, refusees());
         }
-        List<EnPlace> remplaces = new ArrayList<>();
-        if (choix.viaVersion()) {
-            remplaces.add(via);
+        if (candidats.isEmpty()) {
+            return bilan(Etat.A_JOUR, enService, List.of(), "ViaVersion " + enService + (backwards == null ? ""
+                : " et ViaBackwards " + backwardsEnService) + (attente ? " (posé, actif au prochain démarrage)" : ""),
+                null, false);
         }
-        if (choix.viaBackwards()) {
-            remplaces.add(backwards);
-        }
-        if (reglages.verifierEnPlace()) {
-            for (EnPlace p : remplaces) {
-                String refus = refusOfficiel(p);
-                if (refus != null) {
-                    String cle = "via." + p.plugin() + ".non-officiel";
-                    String sha = Jars.sha256(p.jar());
-                    boolean nouveau = !memoire.dejaAnnonce(cle, sha);
-                    if (nouveau) {
-                        memoire.retenir(cle, sha);
-                    }
-                    return bilan(Etat.NON_OFFICIEL, choix.cible(), List.of(), p.plugin() + " " + p.version() + " : "
-                        + refus, p.plugin(), nouveau);
+        for (EnPlace p : backwards == null ? List.of(via) : List.of(via, backwards)) {
+            boolean vise = candidats.stream().anyMatch(c -> p.plugin().equals(VIA_VERSION) ? c.viaVersion() : c.viaBackwards());
+            String refus = vise && reglages.verifierEnPlace() ? refusOfficiel(p,
+                p.plugin().equals(VIA_VERSION) ? sortiesVia : sortiesBackwards) : null;
+            if (refus != null) {
+                String cle = "via." + p.plugin() + ".non-officiel";
+                String sha = Jars.sha256(p.jar());
+                boolean nouveau = !memoire.dejaAnnonce(cle, sha);
+                if (nouveau) {
+                    memoire.retenir(cle, sha);
                 }
+                return bilan(Etat.NON_OFFICIEL, candidats.getFirst().cible(), List.of(), p.plugin() + " " + p.version()
+                    + " : " + refus, p.plugin(), nouveau);
             }
         }
+
         Files.createDirectories(travail);
-        Map<EnPlace, Path> pretes = new HashMap<>();
-        for (EnPlace p : remplaces) {
-            Hangar.Sortie sortie = (p.plugin().equals(VIA_VERSION) ? sortiesVia : sortiesBackwards).stream()
-                .filter(s -> s.version().equals(choix.cible())).findFirst().orElseThrow();
-            pretes.put(p, telecharger(p.plugin(), sortie));
+        Map<String, Path> telecharges = new HashMap<>();
+        for (ChoixVia.Choix c : candidats.subList(0, Math.min(ESSAIS, candidats.size()))) {
+            Path jarVia = c.viaVersion() ? telecharger(VIA_VERSION, c.cible(), sortiesVia, telecharges) : via.jarEffectif();
+            Path jarBackwards = backwards == null ? null : c.viaBackwards()
+                ? telecharger(VIA_BACKWARDS, c.cibleBackwards(), sortiesBackwards, telecharges) : backwards.jarEffectif();
+            if (jarBackwards != null && !Liens.manquants(jarBackwards, jarVia, PAQUET).isEmpty()) {
+                refuser(c.paire());
+                continue;
+            }
+            return poser(c, via, backwards, jarVia, jarBackwards);
         }
+        return bilan(Etat.A_JOUR, enService, List.of(), "ViaVersion " + enService + " gardé : la "
+            + candidats.getFirst().cible() + " attend un ViaBackwards qui va avec", null, false);
+    }
+
+    private Bilan poser(ChoixVia.Choix c, EnPlace via, EnPlace backwards, Path jarVia, Path jarBackwards)
+        throws IOException {
         List<Path> posees = new ArrayList<>();
         List<String> noms = new ArrayList<>();
         try {
-            for (EnPlace p : remplaces) {
-                Path destination = plugins.resolve("update").resolve(p.jar().getFileName().toString());
-                Pose.poser(pretes.get(p), destination, p.jar());
-                posees.add(destination);
-                noms.add(p.plugin() + " " + choix.cible());
+            if (c.viaVersion()) {
+                poserUn(via, jarVia, c.cible(), posees, noms);
+            }
+            if (c.viaBackwards()) {
+                poserUn(backwards, jarBackwards, c.cibleBackwards(), posees, noms);
             }
         } catch (IOException e) {
             for (Path p : posees) {
@@ -152,8 +197,38 @@ final class MajVia {
             }
             throw new IOException("pose impossible, rien n'est posé : " + e.getMessage());
         }
-        return bilan(Etat.POSE, choix.cible(), List.copyOf(noms), "posé dans update : " + String.join(", ", noms),
-            null, true);
+        return bilan(Etat.POSE, c.cible(), List.copyOf(noms), "posé dans update : " + String.join(", ", noms), null, true);
+    }
+
+    private void poserUn(EnPlace p, Path jar, String version, List<Path> posees, List<String> noms) throws IOException {
+        Path destination = plugins.resolve("update").resolve(p.jar().getFileName().toString());
+        String sha = Jars.sha256(jar);
+        Pose.poser(jar, destination, p.jar());
+        posees.add(destination);
+        noms.add(p.plugin() + " " + version);
+        memoire.retenir("via." + p.plugin() + ".pose", version + " " + sha);
+    }
+
+    private List<Hangar.Sortie> sorties(String plugin, List<String> canaux) throws IOException, InterruptedException {
+        return Hangar.sorties(http, reglages.hangar(), plugin, canaux, PLATEFORME);
+    }
+
+    // ------------------------------------------------------------------ paires refusées
+
+    private java.util.Set<String> refusees() {
+        String v = memoire.lire(REFUSEES);
+        return v == null ? java.util.Set.of() : java.util.Set.of(v.split(" \\| "));
+    }
+
+    /** Garde les dernières paires refusées : elles ne sont plus jamais essayées. */
+    private void refuser(String paire) {
+        List<String> toutes = new ArrayList<>(refusees());
+        if (toutes.contains(paire)) {
+            return;
+        }
+        toutes.add(paire);
+        toutes.sort(null);
+        memoire.retenir(REFUSEES, String.join(" | ", toutes.subList(Math.max(0, toutes.size() - 60), toutes.size())));
     }
 
     // ------------------------------------------------------------------ jar officiel
@@ -161,9 +236,12 @@ final class MajVia {
     /**
      * @return {@code null} si le jar en place est le jar officiel de sa version, sinon ce qui l'en distingue
      */
-    private String refusOfficiel(EnPlace p) throws IOException, InterruptedException {
+    private String refusOfficiel(EnPlace p, List<Hangar.Sortie> sorties) throws IOException, InterruptedException {
+        if (connu(p.plugin(), p.jar(), sorties) != null) {
+            return null;
+        }
         if (!Versions.estRelease(p.version())) {
-            return "version " + p.version() + " : ce n'est pas une version publiée (développement ou jar maison)";
+            return "version " + p.version() + " : ce jar ne vient pas de Hangar (développement ou jar maison)";
         }
         Hangar.Sortie officielle = Hangar.sortie(http, reglages.hangar(), p.plugin(), p.version(), PLATEFORME);
         if (officielle == null) {
@@ -186,16 +264,47 @@ final class MajVia {
             + differences.first() + ") : jar modifié";
     }
 
-    private Path telecharger(String plugin, Hangar.Sortie sortie) throws IOException, InterruptedException {
-        Path fichier = travail.resolve(sortie.nom());
+    /**
+     * Version exacte des jars : un jar de développement n'écrit que « 5.13.3-SNAPSHOT », son numéro de build (+1171) se
+     * retrouve par son empreinte.
+     */
+    private EnPlace exact(EnPlace p, List<Hangar.Sortie> sorties) throws IOException {
+        String version = connu(p.plugin(), p.jar(), sorties);
+        String attente = p.attente() == null ? null : connu(p.plugin(), p.attente(), sorties);
+        return new EnPlace(p.plugin(), p.jar(), version == null ? p.version() : version, p.attente(),
+            attente == null ? p.enAttente() : attente);
+    }
+
+    /** Version de Hangar de ce jar d'après son empreinte (liste des sorties, puis dernier jar posé), sinon {@code null}. */
+    private String connu(String plugin, Path jar, List<Hangar.Sortie> sorties) throws IOException {
+        String sha = Jars.sha256(jar);
+        for (Hangar.Sortie s : sorties) {
+            if (s.sha256().equalsIgnoreCase(sha)) {
+                return s.version();
+            }
+        }
+        String pose = memoire.lire("via." + plugin + ".pose");
+        return pose != null && pose.endsWith(" " + sha) ? pose.substring(0, pose.indexOf(' ')) : null;
+    }
+
+    private Path telecharger(String plugin, String version, List<Hangar.Sortie> sorties, Map<String, Path> deja)
+        throws IOException, InterruptedException {
+        Path fait = deja.get(plugin + version);
+        if (fait != null) {
+            return fait;
+        }
+        Hangar.Sortie sortie = sorties.stream().filter(s -> s.version().equals(version)).findFirst().orElseThrow();
+        Path fichier = travail.resolve(plugin + "-" + deja.size() + ".jar");
         String sha = http.telecharger(sortie.url(), fichier, "SHA-256");
         if (!sha.equalsIgnoreCase(sortie.sha256())) {
-            throw new EmpreinteException(plugin + " " + sortie.version() + " : empreinte différente de celle de Hangar");
+            throw new EmpreinteException(plugin + " " + version + " : empreinte différente de celle de Hangar");
         }
         Jars.Identite identite = Jars.identite(fichier);
-        if (identite == null || !identite.nom().equalsIgnoreCase(plugin) || !identite.version().equals(sortie.version())) {
-            throw new IOException("le fichier téléchargé n'est pas " + plugin + " " + sortie.version());
+        if (identite == null || !identite.nom().equalsIgnoreCase(plugin)
+            || !identite.version().equals(Versions.sansBuild(version))) {
+            throw new IOException("le fichier téléchargé n'est pas " + plugin + " " + version);
         }
+        deja.put(plugin + version, fichier);
         return fichier;
     }
 
@@ -235,8 +344,9 @@ final class MajVia {
         }
         Path attente = plugins.resolve("update").resolve(trouve.getFileName().toString());
         Jars.Identite enAttente = Files.isRegularFile(attente) ? Jars.identite(attente) : null;
-        return new EnPlace(plugin, trouve, identite.version(),
-            enAttente != null && enAttente.nom().equalsIgnoreCase(plugin) ? enAttente.version() : null);
+        boolean attend = enAttente != null && enAttente.nom().equalsIgnoreCase(plugin);
+        return new EnPlace(plugin, trouve, identite.version(), attend ? attente : null,
+            attend ? enAttente.version() : null);
     }
 
     private Jars.Identite identite(Path jar) throws IOException {

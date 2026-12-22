@@ -5,8 +5,12 @@
 pose-via: "{plugins} : mise à jour posée, active au prochain démarrage."
 
 # Annonce (une seule fois par jar) quand le jar en place n'est pas le jar officiel de sa version et reste donc en
-# place. {detail} : ce qui le distingue, {cible} : dernière version publiée.
+# place. {detail} : ce qui le distingue, {cible} : dernière sortie.
 non-officiel: "{detail}. Il reste en place, la {cible} n'est pas posée : remplacez-le par le jar officiel pour reprendre les mises à jour automatiques."
+
+# Annonce quand ViaVersion ou ViaBackwards n'a pas démarré : la dernière version publiée est posée à sa place.
+# {plugins} : ce qui a été posé.
+retour-via: "ViaVersion ou ViaBackwards n'a pas démarré. {plugins} posés à la place, actifs au prochain démarrage."
 
 # Annonce (une seule fois) quand l'empreinte d'un fichier téléchargé n'est pas celle de Hangar : rien n'est posé. {detail}
 erreur-empreinte: "{detail}. Rien n'est posé, la prochaine recherche réessaie."

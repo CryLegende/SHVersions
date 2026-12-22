@@ -12,12 +12,12 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Ce que le plugin a déjà dit au staff, gardé d'un démarrage à l'autre (etat.yml) : un jar maison ou une empreinte
+ * Ce que le plugin a déjà posé, écarté ou dit au staff, gardé d'un démarrage à l'autre (etat.yml) : un jar maison ou une empreinte
  * refusée n'est annoncé qu'une fois, pas à chaque redémarrage du serveur.
  */
 public final class Memoire {
 
-    private static final String ENTETE = "# Ce que SHVersions a déjà annoncé au staff. Écrit par le plugin, rien à modifier ici.\n";
+    private static final String ENTETE = "# Ce que SHVersions a déjà posé, écarté ou annoncé au staff. Écrit par le plugin, rien à modifier ici.\n";
 
     private final Path fichier;
     private final Map<String, String> valeurs = new TreeMap<>();
@@ -42,6 +42,11 @@ public final class Memoire {
 
     public synchronized boolean dejaAnnonce(String cle, String valeur) {
         return valeur.equals(valeurs.get(cle));
+    }
+
+    /** Valeur retenue pour cette clé, {@code null} s'il n'y en a pas. */
+    public synchronized String lire(String cle) {
+        return valeurs.get(cle);
     }
 
     /** Retient la valeur annoncée pour cette clé (la précédente est remplacée) et écrit le fichier. */

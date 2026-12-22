@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
- * Tient ViaVersion et ViaBackwards à jour sur ce serveur : les nouvelles versions publiées sont posées dans le dossier
+ * Tient ViaVersion et ViaBackwards à jour sur ce serveur : les nouvelles sorties sont posées dans le dossier
  * update de Paper et prennent effet au prochain démarrage. Ce serveur se suffit : il ne touche à aucun autre dossier.
  */
 public final class SHVersions extends JavaPlugin implements TabExecutor {
@@ -48,6 +48,8 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
     private volatile MajVia.Bilan bilan;
     private volatile Instant prochaine;
     private Memoire memoire;
+    private boolean demarrageControle;
+    private volatile boolean enPanne;
     private ScheduledFuture<?> tache;
 
     @Override
@@ -126,6 +128,13 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
      */
     private void verifier(CommandSender demandeur) {
         Reglages r = reglages;
+        if (!demarrageControle) {
+            demarrageControle = true;
+            enPanne = !demarre(MajVia.VIA_VERSION) || !demarre(MajVia.VIA_BACKWARDS);
+        }
+        if (enPanne) {
+            maj.signalerPanne();
+        }
         MajVia.Bilan resultat;
         try {
             resultat = maj.verifier();
@@ -140,7 +149,7 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
         bilan = resultat;
         boolean nouveau = avant == null || avant.etat() != resultat.etat() || !avant.detail().equals(resultat.detail());
         switch (resultat.etat()) {
-            case POSE -> annoncer(r, "pose-via", Map.of("{plugins}", String.join(" et ", resultat.poses())), true, true);
+            case POSE -> annoncer(r, enPanne ? "retour-via" : "pose-via", Map.of("{plugins}", String.join(" et ", resultat.poses())), true, true);
             case NON_OFFICIEL -> annoncer(r, "non-officiel", Map.of("{detail}", resultat.detail(),
                 "{cible}", String.valueOf(resultat.cible())), nouveau || resultat.annoncer(), resultat.annoncer());
             case ERREUR -> {
@@ -165,6 +174,11 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
         if (demandeur != null) {
             envoyer(demandeur, "check-fini", "{etat}", decrire(r.messages(), resultat));
         }
+    }
+
+    /** Le jar de ce plugin est là et le serveur l'a mis en service (ou il n'y a pas de jar). */
+    private boolean demarre(String plugin) {
+        return maj.enPlace(plugin).isEmpty() || getServer().getPluginManager().isPluginEnabled(plugin);
     }
 
     /**

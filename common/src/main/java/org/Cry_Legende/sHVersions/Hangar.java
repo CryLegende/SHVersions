@@ -50,7 +50,7 @@ public final class Hangar {
     /** Une version précise (celle d'un jar en place), {@code null} si Hangar ne la connaît pas. */
     public static Sortie sortie(Http http, String base, String projet, String version, String plateforme)
         throws IOException, InterruptedException {
-        String url = base + "/projects/" + projet + "/versions/" + version;
+        String url = base + "/projects/" + projet + "/versions/" + version.replace("+", "%2B");
         JsonElement racine;
         try {
             racine = http.json(url);

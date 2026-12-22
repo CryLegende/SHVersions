@@ -2,16 +2,20 @@
 # lesquels une nouvelle version de Minecraft ne peut plus se connecter ; aucun autre plugin n'est suivi.
 #
 # Chaque serveur se suffit : il cherche, vérifie et pose ses propres jars, sans toucher au dossier d'un autre serveur.
-#   1. Le plugin lit sur Hangar (hangar.papermc.io) les dernières versions publiées de ViaVersion et de ViaBackwards.
-#      Les deux se posent ensemble, sous le même numéro : la plus récente version que les deux ont, jamais un
-#      ViaBackwards plus récent que le ViaVersion, jamais un numéro plus ancien que celui en place.
-#   2. Les jars sont téléchargés hors du fil du serveur et vérifiés : empreinte SHA-256 donnée par Hangar, puis nom et
-#      version lus dans le jar. Si un seul des deux échoue, aucun n'est posé.
+#   1. Le plugin lit sur Hangar (hangar.papermc.io) les dernières sorties de ViaVersion et de ViaBackwards, dans les
+#      canaux choisis plus bas. ViaVersion passe d'abord : c'est lui qui laisse entrer une nouvelle version de
+#      Minecraft. ViaBackwards prend le numéro le plus récent qui ne dépasse pas celui du ViaVersion. Jamais de retour
+#      en arrière.
+#   2. Les jars sont téléchargés hors du fil du serveur et vérifiés : empreinte SHA-256 donnée par Hangar, nom et
+#      version lus dans le jar, puis tout ce que ViaBackwards appelle dans ViaVersion doit y être. Deux jars qui ne
+#      vont pas ensemble ne sont jamais posés : la paire suivante est essayée.
 #   3. Chaque jar est posé dans plugins/update/ sous le nom du jar en place : Paper le met en service au prochain
 #      démarrage du serveur. Rien ne change avant, aucun redémarrage n'est provoqué.
 #   4. Le staff est prévenu dans la console et sur le webhook Discord : « ViaVersion 5.13.3 : mise à jour posée,
 #      active au prochain démarrage ».
-# Un jar en place qui n'est pas le jar officiel de sa version (jar modifié, version de développement) n'est jamais
+#   5. Si les deux plugins posés ne démarrent pas, la paire est écartée pour de bon et la dernière version publiée est
+#      posée à sa place pour le démarrage suivant.
+# Un jar en place qui ne vient pas de Hangar (jar modifié, fait maison) n'est jamais
 # remplacé : le staff en est prévenu une seule fois.
 #
 # Commande : /shversions
@@ -31,12 +35,16 @@ via:
   # Minutes entre le démarrage du serveur et la première recherche (le démarrage est un moment chargé).
   delai-demarrage-minutes: 10
   # Minutes entre deux recherches.
-  intervalle-minutes: 360
-  # Canaux de Hangar acceptés. Release = versions publiées ; Snapshot = versions de développement, à ne pas ajouter.
+  intervalle-minutes: 60
+  # Canaux de Hangar suivis ; la sortie la plus récente de tous les canaux de la liste est prise.
+  #   Release    versions publiées.
+  #   Snapshot   versions de développement : corrections et nouvelles versions de Minecraft plus tôt, moins éprouvées.
+  # Release seul : le plus prudent. Les deux : au plus tôt.
   canaux:
     - Release
+    - Snapshot
   # Ne remplace un jar que s'il est identique au jar officiel de sa version (téléchargé sur Hangar pour la comparaison).
-  # false : remplace n'importe quel jar plus ancien que la dernière version publiée.
+  # false : remplace n'importe quel jar plus ancien que la dernière sortie.
   verifier-jar-en-place: true
   # Fichiers qui peuvent différer d'un jar officiel sans en faire un jar modifié : les informations de build, écrites
   # différemment à chaque compilation. Fins de noms de fichiers.

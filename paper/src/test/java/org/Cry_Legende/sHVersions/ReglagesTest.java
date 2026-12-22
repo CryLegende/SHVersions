@@ -39,8 +39,8 @@ class ReglagesTest {
         Reglages r = Reglages.lire(yaml("config.yml"), messages());
         assertTrue(r.actif());
         assertEquals(10, r.delaiDemarrage());
-        assertEquals(360, r.intervalle());
-        assertEquals(java.util.List.of("Release"), r.canaux());
+        assertEquals(60, r.intervalle());
+        assertEquals(java.util.List.of("Release", "Snapshot"), r.canaux());
         assertTrue(r.verifierEnPlace());
         assertEquals("https://hangar.papermc.io/api/v1", r.hangar());
         assertTrue(r.hotes().contains("hangarcdn.papermc.io"));

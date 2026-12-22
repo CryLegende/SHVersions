@@ -57,13 +57,13 @@ Sans Floodgate à jour, les joueurs Bedrock ne peuvent plus entrer après une no
 
 Toutes les `via.intervalle-minutes` (la première `via.delai-demarrage-minutes` après le démarrage) :
 
-1. le plugin lit sur Hangar (`hangar.papermc.io`) les dernières versions publiées de ViaVersion et de ViaBackwards (canal `Release`, jamais les versions de développement) ;
-2. les deux se posent ensemble, sous le même numéro : la plus récente version que les deux ont, jamais un ViaBackwards plus récent que le ViaVersion, jamais un numéro plus ancien que celui en place ;
-3. il vérifie que les jars en place sont les jars officiels de leur version (`verifier-jar-en-place`) : même contenu que le jar de Hangar, seul le fichier d'informations de build peut différer. Un jar modifié ou une version de développement n'est jamais remplacé, et aucun des deux ne l'est : le staff en est prévenu une seule fois ;
+1. le plugin lit sur Hangar (`hangar.papermc.io`) les sorties de ViaVersion et de ViaBackwards dans les canaux de `via.canaux` : `Release` (versions publiées) et `Snapshot` (versions de développement, où une nouvelle version de Minecraft arrive en premier). `Release` seul : versions publiées seulement ;
+2. il prend le ViaVersion le plus récent de tous ces canaux, puis le ViaBackwards le plus récent qui ne dépasse pas son numéro. Avant de les poser, il vérifie dans les jars que ViaBackwards retrouve dans ViaVersion tout ce qu'il y appelle ; une paire incompatible est refusée et la suivante essayée. Jamais de numéro plus ancien que celui en place, sauf si les deux plugins n'ont pas démarré : la dernière version publiée est alors remise ;
+3. il vérifie que les jars en place sont les jars officiels de leur version (`verifier-jar-en-place`) : même contenu que le jar de Hangar, seul le fichier d'informations de build peut différer. Un jar modifié n'est jamais remplacé, et aucun des deux ne l'est : le staff en est prévenu une seule fois ;
 4. il télécharge les deux jars hors du fil du serveur, vérifie l'empreinte SHA-256 de Hangar, puis le nom et la version écrits dans chaque jar. Si une vérification échoue, rien n'est posé ;
 5. il les pose dans `plugins/update/` sous le nom du jar en place : Paper les met en service au prochain démarrage du serveur, rien ne change avant et aucun redémarrage n'est provoqué.
 
-Le staff est prévenu dans la console et sur le webhook Discord (`discord.webhook`) : « ViaVersion 5.13.3 et ViaBackwards 5.13.3 : mise à jour posée, active au prochain démarrage. »
+Le staff est prévenu dans la console et sur le webhook Discord (`discord.webhook`) : « ViaVersion 5.13.3 et ViaBackwards 5.13.2 : mise à jour posée, active au prochain démarrage. »
 
 ## Installation
 

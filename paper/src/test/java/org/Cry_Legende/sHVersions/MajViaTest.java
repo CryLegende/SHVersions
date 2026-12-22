@@ -8,6 +8,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -50,11 +54,32 @@ class MajViaTest {
                 "com/via/Code.class", code, "com/via/util/VersionInfo.class", build));
             for (Map.Entry<String, String> e : entrees.entrySet()) {
                 zip.putNextEntry(new ZipEntry(e.getKey()));
-                zip.write(e.getValue().getBytes(StandardCharsets.UTF_8));
+                zip.write(e.getKey().endsWith(".class") ? classe(e.getKey().replace(".class", ""), e.getValue(), nom)
+                    : e.getValue().getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }
         }
         return sortie.toByteArray();
+    }
+
+    /**
+     * Vraie classe qui porte ce texte. Celle de ViaBackwards appelle com.viaversion.Api.appel, que ViaVersion a, sauf
+     * quand son texte contient « incompatible ».
+     */
+    private static byte[] classe(String nom, String texte, String plugin) {
+        ClassDesc vide = ClassDesc.of("com.viaversion.Api");
+        MethodTypeDesc rien = MethodTypeDesc.of(ConstantDescs.CD_void);
+        boolean api = nom.endsWith("Code") && plugin.equals("ViaVersion");
+        return ClassFile.of().build(api ? vide : ClassDesc.ofInternalName(nom), c -> {
+            c.withField("texte", ConstantDescs.CD_String, f -> f.withFlags(ClassFile.ACC_STATIC | ClassFile.ACC_FINAL)
+                .with(java.lang.classfile.attribute.ConstantValueAttribute.of(texte)));
+            if (api && !texte.contains("incompatible")) {
+                c.withMethodBody("appel", rien, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.return_());
+            }
+            if (nom.endsWith("Code") && plugin.equals("ViaBackwards")) {
+                c.withMethodBody("lancer", rien, ClassFile.ACC_STATIC, code -> code.invokestatic(vide, "appel", rien).return_());
+            }
+        });
     }
 
     private static String sha(byte[] contenu) {
@@ -143,8 +168,8 @@ class MajViaTest {
         Files.write(plugins.resolve(fichier), contenu);
     }
 
-    private MajVia maj() {
-        Reglages r = new Reglages(true, 0, 360, List.of("Release"), true, List.of("VersionInfo.class"), base + "/api/v1",
+    private MajVia maj(String... canaux) {
+        Reglages r = new Reglages(true, 0, 360, canaux.length == 0 ? List.of("Release") : List.of(canaux), true, List.of("VersionInfo.class"), base + "/api/v1",
             Set.of("127.0.0.1"), 10_000_000, "essai", java.time.ZoneId.of("Europe/Paris"), "", "SkyHand", Map.of());
         return new MajVia(plugins, travail, r, memoire);
     }
@@ -229,15 +254,76 @@ class MajViaTest {
     }
 
     @Test
-    void lesDeuxRestentDeLaMêmeSortieMêmeSiViaVersionEnAUneDePlus() throws Exception {
+    void unViaVersionPlusRécentPasseSansAttendreViaBackwards() throws Exception {
         publier("5.13.0");
         jars.put("ViaVersion/5.13.2", jar("ViaVersion", "5.13.2", "code 5.13.2", "b"));
         versionsParProjet.put("ViaVersion", List.of("5.13.2", "5.13.0"));
         installer("ViaVersion.jar", jars.get("ViaVersion/5.13.0"));
         installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.0"));
         MajVia.Bilan b = maj().verifier();
-        assertEquals(MajVia.Etat.A_JOUR, b.etat(), b.detail());
-        assertFalse(Files.exists(plugins.resolve("update")));
+        assertEquals(MajVia.Etat.POSE, b.etat(), b.detail());
+        assertEquals(List.of("ViaVersion 5.13.2"), b.poses());
+    }
+
+    /** Les vraies sorties de décembre 2026 : ViaVersion en développement, ViaBackwards publié. */
+    private void publierDeveloppement() throws IOException {
+        publier("5.13.2");
+        for (String build : List.of("+1171", "+1170")) {
+            jars.put("ViaVersion/5.13.3-SNAPSHOT" + build, jar("ViaVersion", "5.13.3-SNAPSHOT", "code " + build, "b"));
+        }
+        versionsParProjet.put("ViaVersion", List.of("5.13.3-SNAPSHOT+1170", "5.13.2"));
+        installer("ViaVersion.jar", jars.get("ViaVersion/5.13.2"));
+        installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.2"));
+    }
+
+    private void redemarrer() throws IOException {
+        for (String f : List.of("ViaVersion.jar", "ViaBackwards.jar")) {
+            Path attente = plugins.resolve("update").resolve(f);
+            if (Files.exists(attente)) {
+                Files.move(attente, plugins.resolve(f), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        memoire = new Memoire(plugins.resolve("SHVersions").resolve("etat.yml"));
+    }
+
+    @Test
+    void leCanalSnapshotSuitChaqueBuildEtNeReposeJamaisLeMême() throws Exception {
+        publierDeveloppement();
+        assertEquals(MajVia.Etat.A_JOUR, maj().verifier().etat(), "Release seul : rien de nouveau");
+        assertEquals(List.of("ViaVersion 5.13.3-SNAPSHOT+1170"), maj("Release", "Snapshot").verifier().poses());
+        assertEquals(MajVia.Etat.A_JOUR, maj("Release", "Snapshot").verifier().etat());
+        redemarrer();
+        assertEquals(MajVia.Etat.A_JOUR, maj("Release", "Snapshot").verifier().etat());
+        // Le build suivant porte la même version dans le jar : seul le numéro de Hangar le distingue
+        versionsParProjet.put("ViaVersion", List.of("5.13.3-SNAPSHOT+1171", "5.13.2"));
+        assertEquals(List.of("ViaVersion 5.13.3-SNAPSHOT+1171"), maj("Release", "Snapshot").verifier().poses());
+    }
+
+    @Test
+    void unViaVersionAuquelIlManqueCeQueViaBackwardsAppelleNEstPasPosé() throws Exception {
+        publierDeveloppement();
+        jars.put("ViaVersion/5.13.3-SNAPSHOT+1171", jar("ViaVersion", "5.13.3-SNAPSHOT", "incompatible", "b"));
+        versionsParProjet.put("ViaVersion", List.of("5.13.3-SNAPSHOT+1171", "5.13.3-SNAPSHOT+1170", "5.13.2"));
+        // Le build précédent, lui, va avec : c'est lui qui est posé
+        assertEquals(List.of("ViaVersion 5.13.3-SNAPSHOT+1170"), maj("Release", "Snapshot").verifier().poses());
+        versionsParProjet.put("ViaVersion", List.of("5.13.3-SNAPSHOT+1171", "5.13.2"));
+        redemarrer();
+        assertEquals(MajVia.Etat.A_JOUR, maj("Release", "Snapshot").verifier().etat());
+    }
+
+    @Test
+    void unePaireQuiNaPasDémarréEstÉcartéeEtLaVersionPubliéeRevient() throws Exception {
+        publierDeveloppement();
+        maj("Release", "Snapshot").verifier();
+        redemarrer();
+        MajVia m = maj("Release", "Snapshot");
+        m.signalerPanne();
+        MajVia.Bilan b = m.verifier();
+        assertEquals(MajVia.Etat.POSE, b.etat(), b.detail());
+        assertEquals(List.of("ViaVersion 5.13.2"), b.poses());
+        assertEquals(MajVia.Etat.A_JOUR, m.verifier().etat(), "une seule pose tant que le serveur n'a pas redémarré");
+        redemarrer();
+        assertEquals(MajVia.Etat.A_JOUR, maj("Release", "Snapshot").verifier().etat(), "la paire en panne n'est pas reprise");
     }
 
     @Test
