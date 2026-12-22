@@ -1,0 +1,98 @@
+# SHVersions : versions de Minecraft acceptées par le réseau, et Velocity mis à jour tout seul quand une nouvelle
+# version sort.
+#
+# Versions acceptées : le plugin interroge chaque serveur du proxy comme le fait la liste des serveurs d'un joueur.
+# ViaVersion y répond avec la liste exacte des versions qu'il laisse entrer (option send-supported-versions de sa
+# config, versions bloquées retirées) ; un serveur sans ViaVersion n'accepte que sa propre version. Le réseau accepte
+# les versions que le proxy et chacun de ces serveurs acceptent. Un serveur éteint garde sa dernière réponse.
+#   Liste des serveurs : à la place de la version de Velocity, le texte liste-serveurs de messages.yml
+#   (« SkyHand supporte 1.19.4 à 26.4 »). Un joueur dont la version n'est pas acceptée le voit en rouge à la place
+#   des barres de connexion.
+#   Connexion : ce joueur est refusé tout de suite avec connexion-refusee, avant l'authentification.
+# La console signale une fois par version la dernière version de Minecraft que le proxy accepte mais que des serveurs
+# refusent encore (ViaVersion à mettre à jour sur ces serveurs).
+#
+# Mise à jour de Velocity : quand la dernière version de Minecraft n'est pas connue du proxy, le plugin prend chez
+# PaperMC le dernier build de Velocity de la même version majeure que celui en place, vérifie son empreinte et qu'il
+# connaît cette version, le démarre à vide sur une adresse locale, puis remplace d'un coup le jar du proxy. Le proxy
+# le met en service à l'heure de redémarrage ci-dessous, joueurs prévenus avant, ou plus tôt s'il redémarre pour une
+# autre raison. Aucun jar téléchargé ne reste dans le dossier du plugin.
+#
+# Mise à jour de Floodgate : sans lui, les joueurs Bedrock ne peuvent plus entrer. Le plugin lit sur le site de GeyserMC
+# (download.geysermc.org) le dernier build de la même version majeure que celui en place, vérifie son empreinte
+# SHA-256, le démarre sur un proxy jetable (sans toucher au vrai) et le pose sous le nom du jar en place. Il prend effet
+# au prochain redémarrage du proxy ; aucun redémarrage n'est provoqué. Un jar en place qui n'est pas le build officiel
+# qu'il dit être (jar modifié) n'est jamais remplacé : le staff en est prévenu une seule fois.
+#
+# Staff prévenu : console du proxy et webhook Discord (section discord) quand un jar est posé, qu'un jar maison reste en
+# place ou qu'un build échoue à son test. ViaVersion et ViaBackwards se mettent à jour sur chaque serveur de jeu par la
+# partie Paper de SHVersions.
+#
+# Commande : /shversions
+#   status   Versions acceptées, réponse de chaque serveur, Velocity et Floodgate en place, dernières recherches.
+#   check    Interroge les serveurs et cherche une mise à jour de Velocity et de Floodgate tout de suite.
+#   reload   Relit config.yml et messages.yml.
+#
+# Permissions (nœuds à accorder dans le LuckPerms du proxy, la console passe toujours) :
+#   shversions.admin          Toutes les sous-commandes.
+#   shversions.admin.status   /shversions status
+#   shversions.admin.check    /shversions check
+#   shversions.admin.reload   /shversions reload
+
+versions:
+  # Serveurs du proxy à ne pas interroger (serveurs de test, de construction...).
+  serveurs-ignores:
+    - test
+  # Intervalle, en secondes, entre deux interrogations des serveurs.
+  intervalle-secondes: 300
+  # Remplace la version de Velocity par le texte liste-serveurs dans la liste des serveurs.
+  liste-serveurs: true
+  # Refuse à la connexion un joueur dont la version n'est pas acceptée (texte connexion-refusee).
+  refuser-a-la-connexion: true
+
+mise-a-jour:
+  # Cherche et pose un nouveau Velocity quand la dernière version de Minecraft n'est pas connue du proxy.
+  actif: true
+  # Intervalle, en minutes, entre deux recherches (la première une minute après le démarrage).
+  intervalle-minutes: 60
+  # Canaux de PaperMC acceptés : STABLE, et BETA pour les builds de développement, où arrivent les nouvelles versions.
+  canaux:
+    - STABLE
+    - BETA
+  # Démarre le nouveau jar à vide avant de le poser ; un build qui ne démarre pas n'est jamais posé.
+  test-de-demarrage: true
+  # Heure du redémarrage qui met le nouveau jar en service. Vide : au prochain redémarrage du proxy, quel qu'il soit.
+  heure-redemarrage: "03:00"
+  # Fuseau de l'heure de redémarrage.
+  fuseau: "Europe/Paris"
+  # Minutes avant ce redémarrage où les joueurs sont prévenus (texte redemarrage-annonce).
+  annonces-minutes:
+    - 5
+    - 1
+
+floodgate:
+  # Cherche et pose les nouveaux builds de Floodgate.
+  actif: true
+  # Minutes entre le démarrage du proxy et la première recherche.
+  delai-demarrage-minutes: 10
+  # Minutes entre deux recherches.
+  intervalle-minutes: 360
+  # Ne remplace un jar que s'il est identique au build officiel dont il porte le numéro.
+  # false : remplace n'importe quel jar plus ancien que le dernier build.
+  verifier-jar-en-place: true
+  # Démarre le nouveau jar sur un proxy jetable (sans autre plugin) avant de le poser ; un build qui ne démarre pas
+  # n'est jamais posé ni retenté avant le prochain démarrage du proxy.
+  test-de-demarrage: true
+  # Projet Floodgate sur le site de GeyserMC, sans / à la fin.
+  source: "https://download.geysermc.org/v2/projects/floodgate"
+  # Seuls ces sites sont contactés (https obligatoire).
+  hotes-autorises:
+    - download.geysermc.org
+  # Taille maximale d'un jar téléchargé, en Mo.
+  taille-max-mo: 64
+
+discord:
+  # Adresse du webhook d'un salon du Discord du staff ; vide : rien n'est envoyé.
+  webhook: ""
+  # Nom affiché par le webhook.
+  nom: "SkyHand"

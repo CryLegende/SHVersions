@@ -1,0 +1,29 @@
+name: SHVersions
+version: '${project.version}'
+main: org.Cry_Legende.sHVersions.SHVersions
+api-version: '1.21'
+author: Cry_Legende
+description: "Garde le réseau ouvert aux nouvelles versions de Minecraft : versions acceptées affichées et vérifiées à la connexion, Velocity, Floodgate, ViaVersion et ViaBackwards mis à jour tout seuls."
+
+commands:
+  shversions:
+    description: Administration de SHVersions.
+    usage: /<command> <status|check|reload>
+
+permissions:
+  shversions.admin:
+    description: Toutes les sous-commandes de /shversions (status, check, reload).
+    default: op
+    children:
+      shversions.admin.status: true
+      shversions.admin.check: true
+      shversions.admin.reload: true
+  shversions.admin.status:
+    description: Versions de Via en place et dernière recherche (/shversions status).
+    default: op
+  shversions.admin.check:
+    description: Chercher une mise à jour de Via tout de suite (/shversions check).
+    default: op
+  shversions.admin.reload:
+    description: Relire config.yml et messages.yml (/shversions reload).
+    default: op

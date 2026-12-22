@@ -1,0 +1,66 @@
+# SHVersions (serveurs de jeu) : tient ViaVersion et ViaBackwards à jour tout seul. Ce sont les deux plugins sans
+# lesquels une nouvelle version de Minecraft ne peut plus se connecter ; aucun autre plugin n'est suivi.
+#
+# Chaque serveur se suffit : il cherche, vérifie et pose ses propres jars, sans toucher au dossier d'un autre serveur.
+#   1. Le plugin lit sur Hangar (hangar.papermc.io) les dernières versions publiées de ViaVersion et de ViaBackwards.
+#      Les deux se posent ensemble, sous le même numéro : la plus récente version que les deux ont, jamais un
+#      ViaBackwards plus récent que le ViaVersion, jamais un numéro plus ancien que celui en place.
+#   2. Les jars sont téléchargés hors du fil du serveur et vérifiés : empreinte SHA-256 donnée par Hangar, puis nom et
+#      version lus dans le jar. Si un seul des deux échoue, aucun n'est posé.
+#   3. Chaque jar est posé dans plugins/update/ sous le nom du jar en place : Paper le met en service au prochain
+#      démarrage du serveur. Rien ne change avant, aucun redémarrage n'est provoqué.
+#   4. Le staff est prévenu dans la console et sur le webhook Discord : « ViaVersion 5.13.3 : mise à jour posée,
+#      active au prochain démarrage ».
+# Un jar en place qui n'est pas le jar officiel de sa version (jar modifié, version de développement) n'est jamais
+# remplacé : le staff en est prévenu une seule fois.
+#
+# Commande : /shversions
+#   status   Jars de Via en place, version qui attend le prochain démarrage, dernière recherche.
+#   check    Cherche une mise à jour tout de suite.
+#   reload   Relit config.yml et messages.yml.
+#
+# Permissions (op par défaut) :
+#   shversions.admin          Toutes les sous-commandes.
+#   shversions.admin.status   /shversions status
+#   shversions.admin.check    /shversions check
+#   shversions.admin.reload   /shversions reload
+
+via:
+  # Cherche et pose les nouvelles versions de ViaVersion et de ViaBackwards.
+  actif: true
+  # Minutes entre le démarrage du serveur et la première recherche (le démarrage est un moment chargé).
+  delai-demarrage-minutes: 10
+  # Minutes entre deux recherches.
+  intervalle-minutes: 360
+  # Canaux de Hangar acceptés. Release = versions publiées ; Snapshot = versions de développement, à ne pas ajouter.
+  canaux:
+    - Release
+  # Ne remplace un jar que s'il est identique au jar officiel de sa version (téléchargé sur Hangar pour la comparaison).
+  # false : remplace n'importe quel jar plus ancien que la dernière version publiée.
+  verifier-jar-en-place: true
+  # Fichiers qui peuvent différer d'un jar officiel sans en faire un jar modifié : les informations de build, écrites
+  # différemment à chaque compilation. Fins de noms de fichiers.
+  fichiers-de-build:
+    - VersionInfo.class
+
+sources:
+  # API de Hangar, sans / à la fin.
+  hangar: "https://hangar.papermc.io/api/v1"
+  # Seuls ces sites sont contactés (https obligatoire).
+  hotes-autorises:
+    - hangar.papermc.io
+    - hangarcdn.papermc.io
+  # Taille maximale d'un jar téléchargé, en Mo.
+  taille-max-mo: 64
+
+serveur:
+  # Nom du serveur dans les messages ; vide : le nom de son dossier (opale, lobby, login, build).
+  nom: ""
+  # Fuseau des heures affichées par /shversions status.
+  fuseau: "Europe/Paris"
+
+discord:
+  # Adresse du webhook d'un salon du Discord du staff ; vide : rien n'est envoyé.
+  webhook: ""
+  # Nom affiché par le webhook.
+  nom: "SkyHand"

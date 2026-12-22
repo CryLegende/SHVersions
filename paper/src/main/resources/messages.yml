@@ -1,0 +1,45 @@
+# Textes de SHVersions. Couleurs avec &. Dans la console et sur Discord, les couleurs sont retirées.
+
+# Annonce quand de nouveaux jars viennent d'être posés. {plugins} : « ViaVersion 5.13.3 et ViaBackwards 5.13.3 ».
+# Sur Discord, le nom du serveur est écrit devant ; {serveur} le donne aussi dans les textes qui en ont besoin.
+pose-via: "{plugins} : mise à jour posée, active au prochain démarrage."
+
+# Annonce (une seule fois par jar) quand le jar en place n'est pas le jar officiel de sa version et reste donc en
+# place. {detail} : ce qui le distingue, {cible} : dernière version publiée.
+non-officiel: "{detail}. Il reste en place, la {cible} n'est pas posée : remplacez-le par le jar officiel pour reprendre les mises à jour automatiques."
+
+# Annonce (une seule fois) quand l'empreinte d'un fichier téléchargé n'est pas celle de Hangar : rien n'est posé. {detail}
+erreur-empreinte: "{detail}. Rien n'est posé, la prochaine recherche réessaie."
+
+# /shversions sans argument ou avec une sous-commande inconnue. {subcommands} : sous-commandes permises.
+usage: "&7&l« &c&lSH &8&l» &7Utilisation : &c/shversions <{subcommands}>"
+# Configuration illisible au démarrage : le plugin attend /shversions reload.
+pause: "&7&l« &c&lSH &8&l» &7Configuration illisible : le suivi est en pause. Corrigez le fichier puis tapez &c/shversions reload&7."
+
+# /shversions status. {plugin}, {version}, {fichier} : jar en place, {attente} : texte status-attente ou rien.
+status-plugin: "&7&l« &a&lSH &8&l» &7{plugin} &a{version} &8({fichier}){attente}"
+status-absent: "&7&l« &e&lSH &8&l» &7{plugin} &en'est pas installé&7."
+# {version} : version posée dans update, qui prend effet au prochain démarrage.
+status-attente: " &7· &e{version} posée&7, active au prochain démarrage"
+# {etat} : un des textes maj-* ci-dessous.
+status-maj: "&7&l« &e&lSH &8&l» &7Dernière recherche : {etat}"
+# {date}
+status-prochaine: "&7&l« &e&lSH &8&l» &7Prochaine recherche vers &e{date}&7."
+
+# Mots mis à la place de {etat}. {cible} : version visée, {detail} : explication, {date} : heure de la recherche.
+maj-a-jour: "&aà jour&7 : {detail} &8({date})"
+maj-pose: "&a{detail} &7(active au prochain démarrage) &8({date})"
+maj-non-officiel: "&ejar en place non officiel&7 : {detail} &8({date})"
+maj-erreur: "&cerreur&7 : {detail} &8({date})"
+maj-absent: "&7{detail} &8({date})"
+maj-jamais: "&7aucune recherche encore"
+maj-coupee: "&ecoupée &7(via.actif dans config.yml)"
+
+# /shversions check
+check-lance: "&7&l« &e&lSH &8&l» &7Recherche d'une mise à jour de Via..."
+check-fini: "&7&l« &a&lSH &8&l» &7Recherche terminée : {etat}"
+
+# /shversions reload
+reload-ok: "&7&l« &a&lSH &8&l» &7Configuration rechargée."
+# {fichier}, {erreur}
+reload-error: "&7&l« &c&lSH &8&l» &7Rechargement refusé, ancienne configuration gardée : &c{fichier} &7({erreur})."
