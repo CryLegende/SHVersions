@@ -26,7 +26,7 @@ public final class Memoire {
         this.fichier = fichier;
         if (Files.isRegularFile(fichier)) {
             try {
-                Object lu = new Yaml().load(Files.readString(fichier, StandardCharsets.UTF_8));
+                Object lu = new Yaml().load(FusionYaml.lecteur(Files.readString(fichier, StandardCharsets.UTF_8)));
                 if (lu instanceof Map<?, ?> m) {
                     m.forEach((k, v) -> {
                         if (k != null && v != null) {

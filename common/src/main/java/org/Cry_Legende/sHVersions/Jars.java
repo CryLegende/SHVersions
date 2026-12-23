@@ -55,7 +55,7 @@ public final class Jars {
                 ZipEntry yml = zip.getEntry(nom);
                 if (yml != null) {
                     try (InputStream in = zip.getInputStream(yml)) {
-                        Object lu = new Yaml().load(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                        Object lu = new Yaml().load(FusionYaml.lecteur(new String(in.readAllBytes(), StandardCharsets.UTF_8)));
                         if (lu instanceof Map<?, ?> m && m.get("name") != null) {
                             return new Identite(String.valueOf(m.get("name")),
                                 m.get("version") == null ? "" : String.valueOf(m.get("version")));

@@ -44,7 +44,7 @@ final class Chargement {
         Map<String, String> resultat = new HashMap<>();
         try (InputStream in = origine.getResourceAsStream("/messages.yml")) {
             if (in != null) {
-                Object lu = new Yaml().load(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                Object lu = new Yaml().load(FusionYaml.lecteur(new String(in.readAllBytes(), StandardCharsets.UTF_8)));
                 if (lu instanceof Map<?, ?> m) {
                     m.forEach((cle, valeur) -> {
                         if (cle != null && valeur != null) {
@@ -85,7 +85,7 @@ final class Chargement {
             if (!texte.isEmpty() && texte.charAt(0) == '﻿') {
                 texte = texte.substring(1);
             }
-            Map<String, Object> contenu = new Yaml().load(texte);
+            Map<String, Object> contenu = new Yaml().load(FusionYaml.lecteur(texte));
             if (contenu == null) {
                 throw new Reglages.ConfigException(nom, "fichier vide");
             }
@@ -95,7 +95,7 @@ final class Chargement {
             } else if (!fusion.ajouts.isEmpty()) {
                 try {
                     Files.writeString(fichier, fusion.texte, StandardCharsets.UTF_8);
-                    contenu = new Yaml().load(fusion.texte);
+                    contenu = new Yaml().load(FusionYaml.lecteur(fusion.texte));
                     info.accept(nom + " : " + fusion.ajouts.size() + " option(s) ajoutée(s) : "
                         + String.join(", ", fusion.ajouts));
                 } catch (IOException e) {
