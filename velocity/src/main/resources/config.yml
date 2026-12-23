@@ -25,8 +25,9 @@
 # qu'il dit être (jar modifié) n'est jamais remplacé : le staff en est prévenu une seule fois.
 #
 # Retour en arrière : le jar remplacé est gardé dans precedent/ du dossier du plugin. Au premier démarrage avec le nouveau,
-# tous les plugins d'avant doivent se charger pendant validation-minutes ; l'ancien est alors effacé. Sinon il est remis sur
-# le disque, repris au redémarrage suivant, et la version fautive n'est plus jamais reprise. Un Velocity qui ne démarre pas
+# tous les plugins d'avant doivent se charger pendant validation-minutes (sauf ceux dont le jar a changé depuis le démarrage
+# d'avant : la mise à jour n'y est pour rien) ; l'ancien est alors effacé. Sinon il est remis sur le disque, repris au
+# redémarrage suivant, et la version fautive n'est plus jamais reprise. Un Velocity qui ne démarre pas
 # du tout ne peut pas se réparer lui-même : c'est un serveur de jeu qui remet l'ancien jar (partie Paper de SHVersions,
 # section proxy de son config.yml, à régler sur un seul serveur).
 #

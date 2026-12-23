@@ -3,6 +3,8 @@ package org.Cry_Legende.sHVersions;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.ArrayList;
@@ -13,6 +15,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -20,7 +24,8 @@ import java.util.stream.Stream;
  * place : Paper les met en service au prochain démarrage, rien ne change avant. Les jars sont vérifiés (empreinte de
  * Hangar, nom et version lus dans le jar, ViaBackwards retrouve dans ViaVersion tout ce qu'il y appelle), puis essayés
  * sur un serveur jetable ({@link EssaiVia}), avant d'en poser un seul. Les jars en place sont gardés jusqu'à ce que les
- * nouveaux aient tenu un vrai démarrage ({@link Precedents}). Une paire qui n'a pas démarré est écartée.
+ * nouveaux aient tenu un vrai démarrage ({@link Precedents}). Une paire qui n'a pas démarré est écartée ; une paire seulement trop lente
+ * a droit à trois nuits.
  */
 final class MajVia {
 
@@ -32,9 +37,19 @@ final class MajVia {
     /** Paires essayées par recherche : au-delà, la prochaine recherche aura du nouveau. */
     private static final int ESSAIS = 4;
     private static final String REFUSEES = "via.paires-refusees";
+    /** Suivi de la paire : nuits de suite où elle a été trop lente et date de la dernière (« 2 2026-12-24T02:41:05Z »). */
+    private static final String LENTE = "via.paire-lente.";
+    private static final Pattern LENTEUR = Pattern.compile("(\\d{1,3}) (\\d{4}-\\S+Z)");
+    /** Nuits de suite où une paire peut dépasser le délai : à la troisième, elle est écartée. */
+    private static final int NUITS = 3;
+    /** Une paire trop lente attend la nuit suivante, pas la recherche suivante : une heure après, la machine est encore chargée. */
+    private static final Duration REPRISE = Duration.ofHours(12);
 
-    /** TROUVE : une nouvelle version attend l'heure de son essai. ESSAI_RATE : elle l'a raté, elle est écartée. */
-    enum Etat { A_JOUR, TROUVE, POSE, NON_OFFICIEL, ESSAI_RATE, ERREUR, ABSENT }
+    /**
+     * TROUVE : une nouvelle version attend l'heure de son essai. ESSAI_RATE : elle l'a raté, elle est écartée. ESSAI_LENT : elle n'a pas
+     * démarré à temps, elle est réessayée la nuit suivante.
+     */
+    enum Etat { A_JOUR, TROUVE, POSE, NON_OFFICIEL, ESSAI_RATE, ESSAI_LENT, ERREUR, ABSENT }
 
     /**
      * Résultat d'une recherche.
@@ -78,7 +93,7 @@ final class MajVia {
          * @return {@code null} si la paire marche, sinon ce qui ne va pas
          * @throws Essai.ImpossibleException même la paire en place échoue : l'essai ne dit rien de la nouvelle
          */
-        String essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) throws IOException, InterruptedException;
+        Essai.Echec essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) throws IOException, InterruptedException;
     }
 
     /** L'empreinte du fichier téléchargé n'est pas celle que Hangar donne. */
@@ -98,17 +113,19 @@ final class MajVia {
     private final Memoire memoire;
     private final Precedents precedents;
     private final Essayeur essai;
+    private final Clock horloge;
     private final Map<Path, CacheJar> cache = new HashMap<>();
     private volatile boolean enPanne;
 
     /** @param essai serveur jetable qui essaie chaque paire avant sa pose ; {@code null} : pas d'essai */
-    MajVia(Path plugins, Path travail, Reglages reglages, Memoire memoire, Precedents precedents, Essayeur essai) {
+    MajVia(Path plugins, Path travail, Reglages reglages, Memoire memoire, Precedents precedents, Essayeur essai, Clock horloge) {
         this.plugins = plugins;
         this.travail = travail;
         this.reglages = reglages;
         this.memoire = memoire;
         this.precedents = precedents;
         this.essai = essai;
+        this.horloge = horloge;
         this.http = new Http(reglages.hotes(), reglages.tailleMax());
     }
 
@@ -190,14 +207,20 @@ final class MajVia {
 
         // Une panne se répare tout de suite, sans attendre l'heure creuse : la version publiée remise a déjà servi
         boolean essayer = essai != null && !enPanne;
-        if (essayer && !essai.permis(LocalTime.now(reglages.fuseau()))) {
+        if (essayer && !essai.permis(LocalTime.now(horloge.withZone(reglages.fuseau())))) {
             ChoixVia.Choix c = candidats.getFirst();
             return bilan(Etat.TROUVE, c.cible(), List.of(), noms(c), null, false);
         }
         Files.createDirectories(travail);
         Map<String, Path> telecharges = new HashMap<>();
         List<String> rates = new ArrayList<>();
+        List<String> lentes = new ArrayList<>();
         for (ChoixVia.Choix c : candidats.subList(0, Math.min(ESSAIS, candidats.size()))) {
+            Lenteur avant = lenteur(c.paire());
+            if (essayer && avant != null && avant.derniere().plus(REPRISE).isAfter(horloge.instant())) {
+                lentes.add(noms(c));
+                continue;
+            }
             Path jarVia = c.viaVersion() ? telecharger(VIA_VERSION, c.cible(), sortiesVia, telecharges) : via.jarEffectif();
             Path jarBackwards = backwards == null ? null : c.viaBackwards()
                 ? telecharger(VIA_BACKWARDS, c.cibleBackwards(), sortiesBackwards, telecharges) : backwards.jarEffectif();
@@ -205,18 +228,28 @@ final class MajVia {
                 refuser(c.paire());
                 continue;
             }
-            String erreur = essayer ? essai.essayer(jarVia, jarBackwards, via.jarEffectif(), backwards == null ? null
+            Essai.Echec echec = essayer ? essai.essayer(jarVia, jarBackwards, via.jarEffectif(), backwards == null ? null
                 : backwards.jarEffectif()) : null;
             memoire.oublier("via.essai");
-            if (erreur != null) {
-                refuser(c.paire());
-                rates.add(noms(c) + " : " + erreur);
+            if (echec == null) {
+                memoire.oublierTout(LENTE);
+                return poser(c, via, backwards, jarVia, jarBackwards);
+            }
+            int nuits = echec.lent() ? (avant == null ? 1 : avant.nuits() + 1) : 0;
+            if (nuits > 0 && nuits < NUITS) {
+                memoire.retenir(LENTE + c.paire(), nuits + " " + horloge.instant());
+                lentes.add(noms(c) + " : " + echec.raison());
                 continue;
             }
-            return poser(c, via, backwards, jarVia, jarBackwards);
+            memoire.oublier(LENTE + c.paire());
+            refuser(c.paire());
+            rates.add(noms(c) + " : " + echec.raison() + (echec.lent() ? ", " + NUITS + " nuits de suite" : ""));
         }
         if (!rates.isEmpty()) {
             return bilan(Etat.ESSAI_RATE, enService, List.of(), String.join(" ; ", rates), null, true);
+        }
+        if (!lentes.isEmpty()) {
+            return bilan(Etat.ESSAI_LENT, enService, List.of(), String.join(" ; ", lentes), null, false);
         }
         return bilan(Etat.A_JOUR, enService, List.of(), "ViaVersion " + enService + " gardé : la "
             + candidats.getFirst().cible() + " attend un ViaBackwards qui va avec", null, false);
@@ -302,6 +335,21 @@ final class MajVia {
         toutes.add(paire);
         toutes.sort(null);
         memoire.retenir(REFUSEES, String.join(" | ", toutes.subList(Math.max(0, toutes.size() - 60), toutes.size())));
+    }
+
+    /**
+     * Une paire qui n'a pas démarré à temps.
+     *
+     * @param nuits    nuits de suite où c'est arrivé
+     * @param derniere la dernière fois
+     */
+    private record Lenteur(int nuits, Instant derniere) {
+    }
+
+    private Lenteur lenteur(String paire) {
+        String v = memoire.lire(LENTE + paire);
+        Matcher m = LENTEUR.matcher(v == null ? "" : v);
+        return m.matches() ? new Lenteur(Integer.parseInt(m.group(1)), Instant.parse(m.group(2))) : null;
     }
 
     // ------------------------------------------------------------------ jar officiel

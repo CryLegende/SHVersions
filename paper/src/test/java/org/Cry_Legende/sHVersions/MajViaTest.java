@@ -17,6 +17,11 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +51,23 @@ class MajViaTest {
     private Path travail;
     private Memoire memoire;
     private MajVia.Essayeur essayeur;
+    private Instant maintenant = Instant.parse("2026-12-24T02:40:00Z");
+    private final Clock horloge = new Clock() {
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(maintenant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return maintenant;
+        }
+    };
 
     /** Jar de Via : un plugin.yml et quelques classes. */
     static byte[] jar(String nom, String version, String code, String build) throws IOException {
@@ -172,7 +194,7 @@ class MajViaTest {
     private MajVia maj(String... canaux) {
         Reglages r = new Reglages(true, 0, 360, canaux.length == 0 ? List.of("Release") : List.of(canaux), true, List.of("VersionInfo.class"), base + "/api/v1",
             Set.of("127.0.0.1"), 10_000_000, "essai", java.time.ZoneId.of("Europe/Paris"), "", "SkyHand", Map.of(), null, 5, false, "", 3);
-        return new MajVia(plugins, travail, r, memoire, precedents(), essayeur);
+        return new MajVia(plugins, travail, r, memoire, precedents(), essayeur, horloge);
     }
 
     private Precedents precedents() {
@@ -188,9 +210,26 @@ class MajViaTest {
             }
 
             @Override
-            public String essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) {
+            public Essai.Echec essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) {
                 essayees.add(versionDe(via) + " + " + versionDe(backwards) + " contre " + versionDe(viaEnPlace));
-                return List.of(refusees).contains(versionDe(via)) ? "arrêté tout seul" : null;
+                return List.of(refusees).contains(versionDe(via)) ? new Essai.Echec("arrêté tout seul", false) : null;
+            }
+        };
+    }
+
+    /** Une nuit où tout nouveau ViaVersion dépasse le délai. */
+    private MajVia.Essayeur nuitChargee(List<String> essayees) {
+        MajVia.Essayeur normale = essai(true, essayees);
+        return new MajVia.Essayeur() {
+            @Override
+            public boolean permis(java.time.LocalTime heure) {
+                return normale.permis(heure);
+            }
+
+            @Override
+            public Essai.Echec essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) throws IOException, InterruptedException {
+                normale.essayer(via, backwards, viaEnPlace, backwardsEnPlace);
+                return new Essai.Echec("pas prêt en 60 s", true);
             }
         };
     }
@@ -373,7 +412,7 @@ class MajViaTest {
         installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.0"));
         Reglages r = new Reglages(true, 0, 360, List.of("Release"), false, List.of(), base + "/api/v1",
             Set.of("127.0.0.1"), 10_000_000, "essai", java.time.ZoneId.of("Europe/Paris"), "", "SkyHand", Map.of(), null, 5, false, "", 3);
-        assertEquals(MajVia.Etat.POSE, new MajVia(plugins, travail, r, memoire, precedents(), null).verifier().etat());
+        assertEquals(MajVia.Etat.POSE, new MajVia(plugins, travail, r, memoire, precedents(), null, horloge).verifier().etat());
     }
 
     @Test
@@ -409,6 +448,80 @@ class MajViaTest {
         memoire = new Memoire(plugins.resolve("SHVersions").resolve("etat.yml"));
         assertEquals(MajVia.Etat.A_JOUR, maj().verifier().etat());
         assertEquals(2, essayees.size(), "plus jamais essayée, même après un redémarrage");
+    }
+
+    /** Une seule paire possible : un nouveau ViaVersion avec le ViaBackwards en place. */
+    private void publierUnNouveauViaVersion() throws IOException {
+        publier("5.13.0");
+        jars.put("ViaVersion/5.13.2", jar("ViaVersion", "5.13.2", "code 5.13.2", "b"));
+        versionsParProjet.put("ViaVersion", List.of("5.13.2", "5.13.0"));
+        installer("ViaVersion.jar", jars.get("ViaVersion/5.13.0"));
+        installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.0"));
+    }
+
+    @Test
+    void unePaireTropLenteUneNuitChargéeEstRéessayéeLaNuitSuivante() throws Exception {
+        publierUnNouveauViaVersion();
+        List<String> essayees = new java.util.ArrayList<>();
+        essayeur = nuitChargee(essayees);
+        MajVia.Bilan b = maj().verifier();
+        assertEquals(MajVia.Etat.ESSAI_LENT, b.etat());
+        assertEquals("ViaVersion 5.13.2 : pas prêt en 60 s", b.detail());
+        assertFalse(b.annoncer(), "rien à faire pour le staff");
+        assertFalse(Files.exists(plugins.resolve("update")));
+        // La recherche suivante tombe la même nuit : la machine est encore chargée
+        maintenant = maintenant.plus(Duration.ofHours(1));
+        assertEquals(MajVia.Etat.ESSAI_LENT, maj().verifier().etat());
+        assertEquals(1, essayees.size(), "un seul essai par nuit");
+        // La nuit suivante, après le redémarrage du matin, elle démarre à temps
+        maintenant = maintenant.plus(Duration.ofHours(23));
+        memoire = new Memoire(plugins.resolve("SHVersions").resolve("etat.yml"));
+        essayeur = essai(true, essayees);
+        assertEquals(List.of("ViaVersion 5.13.2"), maj().verifier().poses());
+        assertFalse(Files.readString(plugins.resolve("SHVersions/etat.yml")).contains("lente"), "plus rien à suivre");
+    }
+
+    @Test
+    void troisNuitsTropLentesDeSuiteÉcartentLaPaire() throws Exception {
+        publierUnNouveauViaVersion();
+        List<String> essayees = new java.util.ArrayList<>();
+        essayeur = nuitChargee(essayees);
+        for (int nuit = 1; nuit <= 2; nuit++) {
+            assertEquals(MajVia.Etat.ESSAI_LENT, maj().verifier().etat(), "nuit " + nuit);
+            maintenant = maintenant.plus(Duration.ofDays(1));
+            memoire = new Memoire(plugins.resolve("SHVersions").resolve("etat.yml"));
+        }
+        MajVia.Bilan b = maj().verifier();
+        assertEquals(MajVia.Etat.ESSAI_RATE, b.etat());
+        assertEquals("ViaVersion 5.13.2 : pas prêt en 60 s, 3 nuits de suite", b.detail());
+        assertTrue(b.annoncer());
+        maintenant = maintenant.plus(Duration.ofDays(1));
+        assertEquals(MajVia.Etat.A_JOUR, maj().verifier().etat());
+        assertEquals(3, essayees.size(), "plus jamais essayée");
+    }
+
+    @Test
+    void uneNuitOùMêmeLaPaireEnPlaceEstTropLenteNeCompteePas() throws Exception {
+        publierUnNouveauViaVersion();
+        List<String> essayees = new java.util.ArrayList<>();
+        MajVia.Essayeur chargee = nuitChargee(essayees);
+        essayeur = new MajVia.Essayeur() {
+            @Override
+            public boolean permis(java.time.LocalTime heure) {
+                return true;
+            }
+
+            @Override
+            public Essai.Echec essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) throws IOException {
+                throw new Essai.ImpossibleException("le serveur jetable est trop lent à démarrer");
+            }
+        };
+        for (int nuit = 1; nuit <= 5; nuit++) {
+            assertEquals(MajVia.Etat.ERREUR, maj().verifier().etat(), "nuit " + nuit);
+            maintenant = maintenant.plus(Duration.ofDays(1));
+        }
+        essayeur = chargee;
+        assertEquals(MajVia.Etat.ESSAI_LENT, maj().verifier().etat(), "première vraie lenteur");
     }
 
     @Test

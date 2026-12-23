@@ -10,6 +10,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -113,6 +114,24 @@ class PoseTest {
             serveur.stop(0);
         }
         assertFalse(Webhook.configure(" "));
+    }
+
+    @Test
+    void laDateDUnePoseSeRelitAprèsUnRedémarrage() throws IOException {
+        Path jar = Files.writeString(dossier.resolve("Velocity.jar"), "ancien");
+        Path nouveau = Files.writeString(dossier.resolve("nouveau.bin"), "nouveau");
+        Path etat = dossier.resolve("etat.yml");
+        Precedents p = new Precedents(dossier, new Memoire(etat));
+        Instant avant = Instant.now();
+        p.garder("Velocity", jar);
+        p.attendre("Velocity", jar, "4.5.0 b60", nouveau, "4.4.1 b57");
+        Instant pose = new Precedents(dossier, new Memoire(etat)).attente("Velocity").pose();
+        assertFalse(pose.isBefore(avant) || pose.isAfter(Instant.now()), String.valueOf(pose));
+        // Illisible : plus tard que tout, ce qui tourne passe pour plus ancien
+        new Memoire(etat).retenir("attente.Velocity.pose", "hier");
+        assertEquals(Instant.MAX, new Precedents(dossier, new Memoire(etat)).attente("Velocity").pose());
+        new Precedents(dossier, new Memoire(etat)).oublier("Velocity");
+        assertFalse(Files.readString(etat).contains("attente"));
     }
 
     @Test

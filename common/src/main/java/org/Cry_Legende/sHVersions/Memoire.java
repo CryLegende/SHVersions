@@ -62,6 +62,13 @@ public final class Memoire {
         }
     }
 
+    /** Oublie toutes les clés qui commencent ainsi. */
+    synchronized void oublierTout(String debut) {
+        if (valeurs.keySet().removeIf(cle -> cle.startsWith(debut))) {
+            ecrire();
+        }
+    }
+
     private void ecrire() {
         DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);

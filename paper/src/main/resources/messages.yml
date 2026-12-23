@@ -67,6 +67,8 @@ maj-a-jour: "&aà jour&7 : {detail} &8({date})"
 maj-trouve: "&a{detail}&7 : essai entre {debut} et {fin}, puis pose &8({date})"
 maj-pose: "&a{detail} &7(active au prochain démarrage) &8({date})"
 maj-essai-rate: "&cessai raté&7 : {detail} &8({date})"
+# {detail} : jars que le serveur jetable n'a pas démarrés à temps. Après trois nuits de suite, ils sont écartés (maj-essai-rate).
+maj-essai-lent: "&eessai trop lent&7 : {detail}, nouvel essai la nuit prochaine &8({date})"
 # {plugins} : en service depuis ce démarrage, l'ancienne version est encore gardée
 maj-a-valider: "&e{plugins}&7, premier démarrage en cours de vérification"
 maj-non-officiel: "&ejar en place non officiel&7 : {detail} &8({date})"

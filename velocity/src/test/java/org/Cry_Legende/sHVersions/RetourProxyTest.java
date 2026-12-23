@@ -23,6 +23,8 @@ class RetourProxyTest {
     @TempDir
     Path proxy;
     private Path plugins;
+    private Memoire memoireEnMarche;
+    private RetourProxy enMarche;
 
     @BeforeEach
     void installer() throws Exception {
@@ -30,6 +32,7 @@ class RetourProxyTest {
         Files.writeString(proxy.resolve("Velocity.jar"), "ancien");
         plugin("luckperms", "LuckPerms.jar", "a");
         plugin("litebans", "LiteBans.jar", "b");
+        demarrer();
     }
 
     private Path plugin(String id, String fichier, String contenu) throws Exception {
@@ -53,15 +56,21 @@ class RetourProxyTest {
         return new Precedents(plugins.resolve("shversions"), memoire());
     }
 
+    /** Le proxy en marche : une seule mémoire, et ce qu'il a chargé à son démarrage. */
+    private void demarrer() {
+        memoireEnMarche = memoire();
+        enMarche = new RetourProxy(new Precedents(plugins.resolve("shversions"), memoireEnMarche), memoireEnMarche);
+        enMarche.demarrer(Map.of("luckperms", plugins.resolve("LuckPerms.jar"), "litebans", plugins.resolve("LiteBans.jar")));
+    }
+
     private void poser() throws Exception {
         Path jar = proxy.resolve("Velocity.jar");
         Path nouveau = Files.writeString(proxy.resolve("nouveau.jar"), "nouveau");
-        Precedents p = precedents();
+        Precedents p = new Precedents(plugins.resolve("shversions"), memoireEnMarche);
         p.garder("Velocity", jar);
         p.attendre("Velocity", jar, "4.5.0 b60", nouveau, "4.4.1 b57");
         MiseAJour.poser(nouveau, jar);
-        Memoire m = memoire();
-        new RetourProxy(precedents(), m).noter(Map.of("luckperms", plugins.resolve("LuckPerms.jar"), "litebans", plugins.resolve("LiteBans.jar")));
+        enMarche.noter();
     }
 
     /** Un démarrage du proxy : tout est relu sur le disque. */
@@ -107,6 +116,18 @@ class RetourProxyTest {
         assertEquals(Set.of(), retour().manquants(id -> id.equals("luckperms"), plugins), "remplacé en même temps : la mise à jour n'y est pour rien");
         Files.delete(plugins.resolve("LiteBans.jar"));
         assertEquals(Set.of(), retour().manquants(id -> id.equals("luckperms"), plugins), "retiré exprès");
+    }
+
+    @Test
+    void unPluginRemplacéSurLeDisqueAvantLaPoseNAccusePasVelocity() throws Exception {
+        // Déposé dans la journée pour le prochain démarrage ; de même taille que l'ancien, et cassé
+        long taille = Files.size(plugins.resolve("LiteBans.jar"));
+        plugin("litebans", "LiteBans.jar", "c");
+        assertEquals(taille, Files.size(plugins.resolve("LiteBans.jar")));
+        poser();
+        assertEquals(Set.of(), retour().manquants(id -> id.equals("luckperms"), plugins));
+        // LuckPerms, lui, est celui du démarrage d'avant : s'il manque, c'est Velocity
+        assertEquals(Set.of("luckperms"), retour().manquants(id -> false, plugins));
     }
 
     @Test

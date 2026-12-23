@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
  * Surveille le proxy depuis un serveur de jeu : quand un Velocity tout neuf ne démarre pas, aucun plugin du proxy ne tourne pour le réparer.
  * Tant qu'une mise à jour du proxy attend son premier vrai démarrage, ce serveur regarde si le port du proxy répond. Fermé trop longtemps,
  * il remet le jar d'avant : la boucle qui relance le proxy le prend aussitôt. Le reste du temps, il ne fait que lire un petit fichier.
+ * Un port fermé n'accuse la mise à jour que si elle tourne : un proxy lancé avant elle, ou qui a déjà répondu, n'est jamais touché.
  */
 final class GardeProxy {
 
@@ -27,12 +28,22 @@ final class GardeProxy {
     private static final String CONFIG = "velocity.toml";
     private static final Pattern ADRESSE = Pattern.compile("(?m)^\\s*bind\\s*=\\s*\"([^\"]*):(\\d+)\"");
 
+    /**
+     * Un proxy en vie, lancé depuis le dossier surveillé.
+     *
+     * @param depart heure de son lancement ; {@link Instant#MIN} si elle est illisible : dans le doute, il passe pour un ancien
+     */
+    record EnVie(long pid, Instant depart) {
+    }
+
     /** Accès à la machine, remplacé dans les tests. */
     interface Machine {
         boolean repond(InetSocketAddress adresse);
 
-        /** Arrête un proxy encore en vie qui n'a jamais ouvert son port. */
-        void arreterBloque(Path dossier, Instant lanceAvant) throws InterruptedException;
+        List<EnVie> proxys(Path dossier);
+
+        /** Arrête ce proxy s'il ne finit pas tout seul. */
+        void arreter(EnVie bloque) throws InterruptedException;
 
         void attendre(Duration duree) throws InterruptedException;
     }
@@ -52,6 +63,8 @@ final class GardeProxy {
     private final Machine machine;
     private final Clock horloge;
     private Instant fermeDepuis;
+    /** Dernière fois où le proxy a répondu pendant qu'une mise à jour attendait. */
+    private Instant ouvertA = Instant.MIN;
 
     GardeProxy(Path proxy, Duration delai, Machine machine, Clock horloge) {
         this.proxy = proxy;
@@ -71,13 +84,25 @@ final class GardeProxy {
         Precedents precedents = new Precedents(dossier, new Memoire(dossier.resolve("etat.yml")));
         List<Precedents.Attente> attentes = precedents.attentes(SUIVIS);
         InetSocketAddress adresse = attentes.isEmpty() ? null : adresse(Files.readString(proxy.resolve(CONFIG), StandardCharsets.UTF_8));
-        if (adresse == null || machine.repond(adresse)) {
+        if (adresse == null) {
             fermeDepuis = null;
+            return null;
+        }
+        if (machine.repond(adresse)) {
+            fermeDepuis = null;
+            ouvertA = horloge.instant();
             return null;
         }
         // Relire un jar de 40 Mo n'a d'intérêt que si le proxy ne répond plus
         attentes = attentes.stream().filter(Precedents::enPlace).toList();
         if (attentes.isEmpty()) {
+            return null;
+        }
+        // Un proxy lancé avant la pose tourne avec l'ancien jar, un proxy qui a déjà répondu a bien démarré : son port fermé (attaque, file
+        // pleine, arrêt en cours) n'a rien à voir avec la mise à jour. Le compte commence quand il n'y en a plus.
+        Instant limite = attentes.stream().map(Precedents.Attente::pose).reduce(ouvertA, (a, b) -> a.isAfter(b) ? a : b);
+        if (machine.proxys(proxy).stream().anyMatch(p -> !p.depart().isAfter(limite))) {
+            fermeDepuis = null;
             return null;
         }
         Instant maintenant = horloge.instant();
@@ -92,7 +117,13 @@ final class GardeProxy {
             precedents.remettre(a, a.cible());
             remises.add(a);
         }
-        machine.arreterBloque(proxy, maintenant);
+        // Seulement ceux lancés avec le nouveau jar : un proxy lancé depuis qu'il est retiré tourne déjà avec l'ancien
+        Instant remis = horloge.instant();
+        for (EnVie p : machine.proxys(proxy)) {
+            if (p.depart().isAfter(limite) && p.depart().isBefore(remis)) {
+                machine.arreter(p);
+            }
+        }
         boolean repond = machine.repond(adresse);
         for (int i = 0; !repond && i < 45; i++) {
             machine.attendre(Duration.ofSeconds(2));
@@ -128,20 +159,30 @@ final class GardeProxy {
         }
 
         @Override
-        public void arreterBloque(Path dossier, Instant lanceAvant) throws InterruptedException {
-            List<ProcessHandle> bloques = ProcessHandle.allProcesses().filter(p -> estJavaDans(p, dossier)
-                && p.info().startInstant().map(lanceAvant::isAfter).orElse(false)).toList();
+        public List<EnVie> proxys(Path dossier) {
+            return ProcessHandle.allProcesses().filter(p -> estJavaDans(p, dossier)).map(p -> new EnVie(p.pid(), depart(p))).toList();
+        }
+
+        @Override
+        public void arreter(EnVie bloque) throws InterruptedException {
+            // Le numéro d'un processus fini peut resservir : l'heure de lancement dit si c'est toujours lui
+            ProcessHandle p = ProcessHandle.of(bloque.pid()).filter(h -> depart(h).equals(bloque.depart())).orElse(null);
             // Un proxy qui plante en boucle finit tout seul : seul celui qui reste là est arrêté
-            for (int i = 0; i < 15 && bloques.stream().anyMatch(ProcessHandle::isAlive); i++) {
+            for (int i = 0; p != null && i < 15 && p.isAlive(); i++) {
                 TimeUnit.SECONDS.sleep(1);
             }
-            for (ProcessHandle p : bloques) {
-                p.destroy();
-                for (int i = 0; i < 10 && p.isAlive(); i++) {
-                    TimeUnit.SECONDS.sleep(1);
-                }
-                p.destroyForcibly();
+            if (p == null || !p.isAlive()) {
+                return;
             }
+            p.destroy();
+            for (int i = 0; i < 10 && p.isAlive(); i++) {
+                TimeUnit.SECONDS.sleep(1);
+            }
+            p.destroyForcibly();
+        }
+
+        private static Instant depart(ProcessHandle p) {
+            return p.info().startInstant().orElse(Instant.MIN);
         }
 
         private static boolean estJavaDans(ProcessHandle p, Path dossier) {

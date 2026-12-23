@@ -62,6 +62,14 @@ final class Essai {
         }
     }
 
+    /**
+     * Pourquoi un essai a échoué.
+     *
+     * @param lent le délai est dépassé, sans autre erreur : la machine était peut-être chargée, un autre essai peut réussir
+     */
+    record Echec(String raison, boolean lent) {
+    }
+
     /** Ce qui se fait pendant que le serveur jetable tourne. */
     interface Pendant {
         void faire() throws IOException, InterruptedException;

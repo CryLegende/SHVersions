@@ -166,7 +166,8 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
         }
         Reglages r = reglages;
         Path travail = getDataFolder().toPath().resolve("travail");
-        maj = new MajVia(dossierPlugins(), travail, r, memoire, precedents, r.essai() == null ? null : essai(travail, r));
+        maj = new MajVia(dossierPlugins(), travail, r, memoire, precedents, r.essai() == null ? null : essai(travail, r),
+            Clock.systemUTC());
         try {
             maj.nettoyer();
         } catch (IOException e) {
@@ -243,6 +244,11 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
                     getLogger().info(COULEURS.matcher(decrire(r.messages(), resultat)).replaceAll(""));
                 }
                 essaiCetteNuit(r);
+            }
+            case ESSAI_LENT -> {
+                if (nouveau) {
+                    getLogger().info(COULEURS.matcher(decrire(r.messages(), resultat)).replaceAll(""));
+                }
             }
             case ESSAI_RATE -> annoncer(r, "essai-rate", Map.of("{detail}", resultat.detail()), true, true);
             case NON_OFFICIEL -> annoncer(r, "non-officiel", Map.of("{detail}", resultat.detail(),
@@ -509,6 +515,7 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
             case A_JOUR -> "maj-a-jour";
             case TROUVE -> "maj-trouve";
             case ESSAI_RATE -> "maj-essai-rate";
+            case ESSAI_LENT -> "maj-essai-lent";
             case POSE -> "maj-pose";
             case NON_OFFICIEL -> "maj-non-officiel";
             case ERREUR -> "maj-erreur";

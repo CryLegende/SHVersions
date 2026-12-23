@@ -3,6 +3,8 @@ package org.Cry_Legende.sHVersions;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -27,8 +29,9 @@ final class Precedents {
      * @param sha        son empreinte
      * @param avant      version gardée
      * @param demarrages démarrages commencés avec la nouvelle version
+     * @param pose       quand la nouvelle version a été posée ; {@link Instant#MAX} si c'est illisible : ce qui tourne passe pour plus ancien
      */
-    record Attente(String nom, Path cible, String version, String sha, String avant, int demarrages) {
+    record Attente(String nom, Path cible, String version, String sha, String avant, int demarrages, Instant pose) {
     }
 
     private final Path dossier;
@@ -69,6 +72,7 @@ final class Precedents {
         memoire.retenir(ATTENTE + nom + ".sha", Jars.sha256(nouveau));
         memoire.retenir(ATTENTE + nom + ".avant", gardee);
         memoire.retenir(ATTENTE + nom + ".demarrages", "0");
+        memoire.retenir(ATTENTE + nom + ".pose", Instant.now().toString());
         // En dernier : c'est cette clé qui dit qu'une version attend
         memoire.retenir(ATTENTE + nom, version);
     }
@@ -81,7 +85,16 @@ final class Precedents {
         }
         String n = memoire.lire(ATTENTE + nom + ".demarrages");
         return new Attente(nom, Path.of(cible), version, String.valueOf(memoire.lire(ATTENTE + nom + ".sha")),
-            String.valueOf(memoire.lire(ATTENTE + nom + ".avant")), n != null && n.matches("\\d{1,6}") ? Integer.parseInt(n) : 0);
+            String.valueOf(memoire.lire(ATTENTE + nom + ".avant")), n != null && n.matches("\\d{1,6}") ? Integer.parseInt(n) : 0,
+            date(memoire.lire(ATTENTE + nom + ".pose")));
+    }
+
+    private static Instant date(String texte) {
+        try {
+            return texte == null ? Instant.MAX : Instant.parse(texte);
+        } catch (DateTimeParseException e) {
+            return Instant.MAX;
+        }
     }
 
     List<Attente> attentes(String... noms) {
@@ -119,7 +132,7 @@ final class Precedents {
 
     /** La nouvelle version a tenu (ou l'ancienne est revenue) : plus rien à garder. */
     void oublier(String nom) {
-        for (String cle : List.of("", ".cible", ".sha", ".avant", ".demarrages")) {
+        for (String cle : List.of("", ".cible", ".sha", ".avant", ".demarrages", ".pose")) {
             memoire.oublier(ATTENTE + nom + cle);
         }
         try {

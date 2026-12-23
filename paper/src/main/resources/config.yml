@@ -11,7 +11,8 @@
 #      version lus dans le jar, puis tout ce que ViaBackwards appelle dans ViaVersion doit y être. Deux jars qui ne
 #      vont pas ensemble ne sont jamais posés : la paire suivante est essayée.
 #   3. La nuit, un petit serveur jetable démarre avec ces jars et les réglages de Via, sans réseau et en toute dernière
-#      priorité. Il doit accepter au moins les mêmes versions de Minecraft que ce serveur, sinon les jars sont écartés.
+#      priorité, dans son propre dossier (environ 200 Mo, effacés ensuite) : il n'écrit jamais dans celui du serveur. Il
+#      doit accepter au moins les mêmes versions de Minecraft que ce serveur, sinon les jars sont écartés.
 #   4. Chaque jar est posé dans plugins/update/ sous le nom du jar en place : Paper le met en service au prochain
 #      démarrage du serveur. Rien ne change avant. Le jar en place est gardé dans precedent/ du dossier du plugin.
 #   5. Au démarrage suivant, les deux plugins doivent s'activer et le serveur accepter les mêmes versions pendant
@@ -67,7 +68,8 @@ essai:
   # attend cette plage : elle ne prendrait effet qu'au prochain démarrage de toute façon.
   debut: "03:30"
   fin: "05:15"
-  # Secondes laissées au serveur jetable pour démarrer ; il est tué ensuite.
+  # Secondes laissées au serveur jetable pour démarrer ; il est tué ensuite. Des jars trop lents à démarrer (machine
+  # chargée) sont réessayés la nuit suivante, et écartés après trois nuits de suite.
   duree-max-secondes: 60
   # Mémoire du serveur jetable, en Mo.
   memoire-mo: 1024
@@ -80,7 +82,7 @@ proxy:
   # Dossier du proxy à surveiller, à partir du dossier de ce serveur (../bungee) ; vide : aucun. À régler sur un seul
   # serveur, de préférence un petit. Quand un nouveau Velocity ne démarre pas, aucun plugin du proxy ne tourne pour le
   # réparer : c'est ce serveur qui remet l'ancien jar. Il ne regarde que si une mise à jour du proxy attend son premier
-  # démarrage.
+  # démarrage, et ne touche jamais un proxy lancé avant elle ou qui a déjà répondu : une attaque peut fermer son port.
   dossier: ""
   # Minutes sans réponse du proxy avant de remettre l'ancien jar.
   delai-minutes: 3

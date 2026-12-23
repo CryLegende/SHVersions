@@ -172,6 +172,7 @@ public class SHVersions {
     public void onInit(ProxyInitializeEvent event) {
         CommandMeta meta = proxy.getCommandManager().metaBuilder("shversions").plugin(this).build();
         proxy.getCommandManager().register(meta, new AdminCommand());
+        fil.execute(() -> retour.demarrer(jarsDesPlugins()));
         try {
             miseAJour.nettoyer();
         } catch (IOException e) {
@@ -407,7 +408,7 @@ public class SHVersions {
         switch (resultat.etat()) {
             case POSE -> {
                 if (avant == null || avant.etat() != MiseAJour.Etat.POSE || !resultat.build().equals(avant.build())) {
-                    noterPlugins();
+                    retour.noter();
                     logger.info("Velocity {} connait Minecraft {} : {}", resultat.build().nom(), resultat.sortie(),
                         resultat.detail());
                     prevenirStaff("pose-velocity", true, "{build}", resultat.build().nom(), "{sortie}", resultat.sortie());
@@ -478,7 +479,7 @@ public class SHVersions {
             || !String.valueOf(avant.detail()).equals(String.valueOf(resultat.detail()));
         switch (resultat.etat()) {
             case POSE -> {
-                noterPlugins();
+                retour.noter();
                 prevenirStaff("pose-floodgate", true, "{detail}", resultat.detail(), "{build}", resultat.cible());
             }
             case NON_OFFICIEL -> prevenirStaff("non-officiel-floodgate", resultat.annoncer(), "{detail}",
@@ -523,10 +524,6 @@ public class SHVersions {
     }
 
     // ------------------------------------------------------------------ premier démarrage d'une nouvelle version
-
-    private void noterPlugins() {
-        retour.noter(jarsDesPlugins());
-    }
 
     /** Tous les plugins sont chargés : en manque-t-il depuis la mise à jour ? */
     private void controlerDemarrage() {
