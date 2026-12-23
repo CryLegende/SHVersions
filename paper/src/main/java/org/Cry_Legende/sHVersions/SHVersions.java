@@ -168,11 +168,15 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
         Path travail = getDataFolder().toPath().resolve("travail");
         maj = new MajVia(dossierPlugins(), travail, r, memoire, precedents, r.essai() == null ? null : essai(travail, r),
             Clock.systemUTC());
-        try {
-            maj.nettoyer();
-        } catch (IOException e) {
-            getLogger().warning("Dossier de travail impossible à vider : " + e.getMessage());
-        }
+        // Restes d'un arrêt brutal. Sur le fil du plugin : un essai en cours pendant un reload finit d'abord, son dossier est dedans.
+        MajVia recherche = maj;
+        fil.execute(() -> {
+            try {
+                recherche.nettoyer();
+            } catch (IOException e) {
+                getLogger().warning("Dossier de travail impossible à vider : " + e.getMessage());
+            }
+        });
         if (garde != null) {
             garde.cancel(false);
             garde = null;
