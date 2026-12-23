@@ -10,8 +10,6 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -26,10 +24,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -37,8 +33,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -49,19 +43,19 @@ import java.util.zip.ZipFile;
 
 /**
  * Remplace le jar du proxy par le premier build de Velocity qui connaît la dernière version de Minecraft, quand celui
- * en place ne la connaît pas. Tout passe par des fichiers du dossier du plugin, effacés à la fin de chaque recherche.
+ * en place ne la connaît pas. Il est essayé avec nos plugins ({@link EssaiProxy}) avant d'être posé, et le jar en place est
+ * gardé jusqu'à ce que le nouveau ait tenu un vrai démarrage ({@link Precedents}).
  */
 final class MiseAJour {
 
-    static final String MANIFESTE = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
-    static final String PROJET = "https://fill.papermc.io/v3/projects/velocity";
+    /** Nom de Velocity dans {@link Precedents}. */
+    static final String VELOCITY = "Velocity";
     /** Identifiant générique : aucune information sur le serveur dans les requêtes. */
     private static final String AGENT = "velocity-version-check/1.0";
     private static final String CLASSE_VERSIONS = "com/velocitypowered/api/network/ProtocolVersion.class";
     private static final Pattern BUILD = Pattern.compile("-b(\\d+)\\)");
-    private static final int DEMARRAGE_SECONDES = 90;
 
-    enum Etat { A_JOUR, EN_ATTENTE, POSE, ERREUR }
+    enum Etat { A_JOUR, EN_ATTENTE, POSE, ESSAI_RATE, ERREUR }
 
     /** Version du proxy en place, lue dans « 4.3.2-SNAPSHOT (git-e9292c9f-b56) ». */
     record VersionVelocity(String version, int build) {
@@ -74,11 +68,25 @@ final class MiseAJour {
             return new VersionVelocity(version, m.find() ? Integer.parseInt(m.group(1)) : -1);
         }
 
+        String nom() {
+            return build < 0 ? version : version + " b" + build;
+        }
+
         /** Premier nombre de la version (4 pour 4.3.2-SNAPSHOT), -1 s'il n'y en a pas. */
         int majeure() {
             Matcher m = Pattern.compile("^(\\d+)").matcher(version);
             return m.find() ? Integer.parseInt(m.group(1)) : -1;
         }
+    }
+
+    /**
+     * Où chercher.
+     *
+     * @param manifeste liste des versions de Minecraft (Mojang)
+     * @param projet    projet Velocity de l'API de PaperMC, sans / à la fin
+     * @param canaux    canaux de PaperMC acceptés (STABLE, BETA...)
+     */
+    record Sources(String manifeste, String projet, Set<String> canaux) {
     }
 
     record Build(String version, int id, String canal, String url, String sha256) {
@@ -109,15 +117,17 @@ final class MiseAJour {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
         .followRedirects(HttpClient.Redirect.NORMAL).build();
     private final Path dossier;
+    private final Precedents precedents;
     /** Protocole de chaque version de Minecraft déjà lue (un jar du client par version et par démarrage du proxy). */
     private final Map<String, Integer> protocoles = new ConcurrentHashMap<>();
-    /** Builds qui ont raté leur test de démarrage : pas retentés avant le prochain démarrage du proxy. */
+    /** Builds qui ont raté leur essai : pas retentés avant le prochain démarrage du proxy (un de nos plugins a pu être mis à jour). */
     private final Set<String> rates = ConcurrentHashMap.newKeySet();
     private volatile Build pose;
 
     /** @param dossier dossier de travail du plugin, vidé à chaque recherche */
-    MiseAJour(Path dossier) {
+    MiseAJour(Path dossier, Precedents precedents) {
         this.dossier = dossier;
+        this.precedents = precedents;
     }
 
     /**
@@ -125,12 +135,11 @@ final class MiseAJour {
      * @param enPlace       version du proxy en place
      * @param connaitNom    le proxy en place connaît ce nom de version de Minecraft
      * @param connaitProto  le proxy en place connaît ce numéro de protocole
-     * @param canaux        canaux de PaperMC acceptés (STABLE, BETA...)
-     * @param testDemarrage démarre le nouveau jar à vide avant de le poser
+     * @param testeur       essaie le nouveau jar avec nos plugins avant de le poser ; {@code null} : pas d'essai
      */
     Bilan verifier(Path jarEnPlace, VersionVelocity enPlace, Predicate<String> connaitNom, IntPredicate connaitProto,
-                   Set<String> canaux, boolean testDemarrage) throws IOException, InterruptedException {
-        JsonObject manifeste = json(MANIFESTE).getAsJsonObject();
+                   Sources sources, EssaiProxy.Testeur testeur) throws IOException, InterruptedException {
+        JsonObject manifeste = json(sources.manifeste()).getAsJsonObject();
         String sortie = manifeste.getAsJsonObject("latest").get("release").getAsString();
         if (connaitNom.test(sortie)) {
             return bilan(Etat.A_JOUR, sortie, null, "le proxy connaît Minecraft " + sortie);
@@ -146,7 +155,7 @@ final class MiseAJour {
         if (enPlace.majeure() < 0) {
             return bilan(Etat.ERREUR, sortie, null, "version du proxy illisible : " + enPlace.version());
         }
-        Build build = dernierBuild(enPlace.majeure(), canaux);
+        Build build = dernierBuild(enPlace.majeure(), sources);
         Build dejaPose = pose;
         if (dejaPose != null && build != null && dejaPose.equals(build) && build.sha256().equalsIgnoreCase(sha256(jarEnPlace))) {
             return bilan(Etat.POSE, sortie, build, "déjà posé, en service au prochain redémarrage");
@@ -155,8 +164,11 @@ final class MiseAJour {
             return bilan(Etat.EN_ATTENTE, sortie, build, "aucun build de Velocity " + enPlace.majeure()
                 + ".x plus récent que " + enPlace.version() + (enPlace.build() >= 0 ? " b" + enPlace.build() : ""));
         }
+        if (precedents.refusee(VELOCITY, build.nom())) {
+            return bilan(Etat.EN_ATTENTE, sortie, build, build.nom() + " a fait échouer un redémarrage, le build suivant est attendu");
+        }
         if (rates.contains(build.nom())) {
-            return bilan(Etat.EN_ATTENTE, sortie, build, build.nom() + " a raté son test de démarrage");
+            return bilan(Etat.EN_ATTENTE, sortie, build, build.nom() + " a raté son essai");
         }
         nettoyer();
         try {
@@ -165,15 +177,16 @@ final class MiseAJour {
                 return bilan(Etat.EN_ATTENTE, sortie, build, build.nom() + " ne connaît pas encore " + sortie);
             }
             String test = "";
-            if (testDemarrage) {
-                long debut = System.nanoTime();
-                String erreur = testerDemarrage(jar);
+            if (testeur != null) {
+                String erreur = testeur.tester(jar);
                 if (erreur != null) {
                     rates.add(build.nom());
-                    return bilan(Etat.ERREUR, sortie, build, "test de démarrage raté : " + erreur);
+                    return bilan(Etat.ESSAI_RATE, sortie, build, erreur);
                 }
-                test = String.format(Locale.FRANCE, ", démarré à vide en %.1f s", (System.nanoTime() - debut) / 1e9);
+                test = ", essayé avec tous nos plugins";
             }
+            precedents.garder(VELOCITY, jarEnPlace);
+            precedents.attendre(VELOCITY, jarEnPlace, build.nom(), jar, enPlace.nom());
             poser(jar, jarEnPlace);
             pose = build;
             return bilan(Etat.POSE, sortie, build, "posé à la place de " + jarEnPlace.getFileName() + test);
@@ -226,8 +239,8 @@ final class MiseAJour {
     // ------------------------------------------------------------------ PaperMC
 
     /** Dernier build d'un canal accepté, dans la version la plus récente de la même version majeure. */
-    Build dernierBuild(int majeure, Set<String> canaux) throws IOException, InterruptedException {
-        JsonObject familles = json(PROJET).getAsJsonObject().getAsJsonObject("versions");
+    Build dernierBuild(int majeure, Sources sources) throws IOException, InterruptedException {
+        JsonObject familles = json(sources.projet()).getAsJsonObject().getAsJsonObject("versions");
         List<String> versions = new ArrayList<>();
         for (Map.Entry<String, JsonElement> famille : familles.entrySet()) {
             for (JsonElement v : famille.getValue().getAsJsonArray()) {
@@ -239,13 +252,13 @@ final class MiseAJour {
         }
         versions.sort(COMPARER_VERSIONS.reversed());
         for (String version : versions) {
-            JsonArray builds = json(PROJET + "/versions/" + version + "/builds").getAsJsonArray();
+            JsonArray builds = json(sources.projet() + "/versions/" + version + "/builds").getAsJsonArray();
             Build meilleur = null;
             for (JsonElement e : builds) {
                 JsonObject b = e.getAsJsonObject();
                 String canal = b.get("channel").getAsString().toUpperCase(Locale.ROOT);
                 JsonObject serveur = b.getAsJsonObject("downloads").getAsJsonObject("server:default");
-                if (!canaux.contains(canal) || serveur == null) {
+                if (!sources.canaux().contains(canal) || serveur == null) {
                     continue;
                 }
                 Build candidat = new Build(version, b.get("id").getAsInt(), canal, serveur.get("url").getAsString(),
@@ -312,115 +325,6 @@ final class MiseAJour {
             }
         }
         return chaines;
-    }
-
-    /**
-     * Démarre le jar sans plugin sur un port local libre, attend « Done », puis l'arrête.
-     *
-     * @return {@code null} si le proxy a démarré, sinon ce qui s'est passé
-     */
-    String testerDemarrage(Path jar) throws IOException, InterruptedException {
-        return testerDemarrage(jar, List.of(), null);
-    }
-
-    /**
-     * Démarre le jar du proxy sur un port local libre avec seulement ces plugins, attend « Done », puis l'arrête.
-     *
-     * @param plugins      jars de plugins mis dans plugins/ du proxy jetable, sous leur nom de fichier
-     * @param chargeAttendu identifiant d'un plugin que le proxy doit dire avoir chargé ({@code null} : aucun)
-     * @return {@code null} si le proxy a démarré (et chargé le plugin attendu), sinon ce qui s'est passé
-     */
-    String testerDemarrage(Path jar, List<Path> plugins, String chargeAttendu) throws IOException, InterruptedException {
-        Path test = dossier.resolve("test-demarrage");
-        supprimer(test);
-        Files.createDirectories(test.resolve("plugins").resolve("bStats"));
-        for (Path plugin : plugins) {
-            Files.copy(plugin, test.resolve("plugins").resolve(plugin.getFileName().toString()));
-        }
-        int port;
-        try (ServerSocket libre = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            port = libre.getLocalPort();
-        }
-        Files.writeString(test.resolve("velocity.toml"), """
-            bind = "127.0.0.1:%d"
-            online-mode = false
-
-            [servers]
-            test = "127.0.0.1:1"
-            try = ["test"]
-
-            [forced-hosts]
-
-            [query]
-            enabled = false
-            """.formatted(port), StandardCharsets.UTF_8);
-        Files.writeString(test.resolve("plugins").resolve("bStats").resolve("config.txt"),
-            "enabled=false\nlog-errors=false\nlog-sent-data=false\nlog-response-status-text=false\n");
-        List<String> commande = new ArrayList<>();
-        Path nice = Path.of("/usr/bin/nice");
-        if (Files.isExecutable(nice)) {
-            commande.addAll(List.of(nice.toString(), "-n", "10"));
-        }
-        commande.addAll(List.of(ProcessHandle.current().info().command().orElse("java"), "-Xms64M", "-Xmx256M",
-            "-jar", jar.toAbsolutePath().toString()));
-        Process process = new ProcessBuilder(commande).directory(test.toFile()).redirectErrorStream(true).start();
-        CountDownLatch pret = new CountDownLatch(1);
-        java.util.concurrent.atomic.AtomicBoolean charge = new java.util.concurrent.atomic.AtomicBoolean(chargeAttendu == null);
-        String motif = chargeAttendu == null ? "" : "loaded plugin " + chargeAttendu.toLowerCase(Locale.ROOT);
-        Deque<String> dernieres = new ArrayDeque<>();
-        Thread lecteur = Thread.ofVirtual().start(() -> {
-            try (var lignes = process.inputReader(StandardCharsets.UTF_8)) {
-                String ligne;
-                while ((ligne = lignes.readLine()) != null) {
-                    synchronized (dernieres) {
-                        dernieres.addLast(ligne);
-                        if (dernieres.size() > 8) {
-                            dernieres.removeFirst();
-                        }
-                    }
-                    if (!motif.isEmpty() && ligne.toLowerCase(Locale.ROOT).contains(motif)) {
-                        charge.set(true);
-                    }
-                    if (ligne.contains("Done (")) {
-                        pret.countDown();
-                    }
-                }
-            } catch (IOException e) {
-                // Le processus est terminé
-            }
-        });
-        try {
-            boolean demarre = pret.await(DEMARRAGE_SECONDES, TimeUnit.SECONDS) && process.isAlive();
-            if (process.isAlive()) {
-                try (OutputStream entree = process.getOutputStream()) {
-                    entree.write("end\n".getBytes(StandardCharsets.UTF_8));
-                } catch (IOException e) {
-                    // Arrêté de force plus bas
-                }
-                if (!process.waitFor(20, TimeUnit.SECONDS)) {
-                    process.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
-                }
-            }
-            lecteur.join(2000);
-            if (demarre && charge.get()) {
-                return null;
-            }
-            if (demarre) {
-                synchronized (dernieres) {
-                    return "démarré mais le plugin " + chargeAttendu + " n'est pas chargé : "
-                        + String.join(" | ", dernieres);
-                }
-            }
-            synchronized (dernieres) {
-                return (process.isAlive() ? "pas prêt en " + DEMARRAGE_SECONDES + " s" : "arrêté (code "
-                    + process.exitValue() + ")") + " : " + String.join(" | ", dernieres);
-            }
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
-            }
-            supprimer(test);
-        }
     }
 
     /**

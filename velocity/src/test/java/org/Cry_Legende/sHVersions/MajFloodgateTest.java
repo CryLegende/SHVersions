@@ -121,7 +121,11 @@ class MajFloodgateTest {
 
     private MajFloodgate maj() {
         return new MajFloodgate(dossier.resolve("travail"), new SHVersions.ReglagesFloodgate(true, 0, 360, true, true,
-            source, Set.of("127.0.0.1"), 10_000_000), memoire);
+            source, Set.of("127.0.0.1"), 10_000_000), memoire, precedents());
+    }
+
+    private Precedents precedents() {
+        return new Precedents(jarEnPlace.resolveSibling("shversions"), memoire);
     }
 
     @Test
@@ -138,7 +142,7 @@ class MajFloodgateTest {
         assertEquals(150, Jars.identite(jarEnPlace).build());
         assertArrayEquals(builds.get(150), Files.readAllBytes(jarEnPlace));
         try (var liste = Files.list(jarEnPlace.getParent())) {
-            assertEquals(Set.of("floodgate-velocity.jar"),
+            assertEquals(Set.of("floodgate-velocity.jar", "shversions"),
                 liste.map(p -> p.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
         }
         // Le dossier de travail est vide
@@ -157,7 +161,8 @@ class MajFloodgateTest {
         MajFloodgate.Bilan b = maj.verifier(jarEnPlace, candidat -> "arrêté (code 1)");
         assertEquals(MajFloodgate.Etat.ERREUR, b.etat());
         assertTrue(b.annoncer());
-        assertTrue(b.detail().contains("test de démarrage raté"));
+        assertTrue(b.detail().contains("a raté son essai"), b.detail());
+        assertFalse(Files.exists(precedents().jar("floodgate")), "rien à garder : rien n'est posé");
         assertEquals(143, Jars.identite(jarEnPlace).build());
         MajFloodgate.Bilan encore = maj.verifier(jarEnPlace, candidat -> {
             throw new AssertionError("le build raté ne doit pas être retenté");
@@ -167,6 +172,29 @@ class MajFloodgateTest {
         // Un proxy qui redémarre retente, sans refaire l'annonce
         MajFloodgate.Bilan apres = maj().verifier(jarEnPlace, candidat -> "arrêté (code 1)");
         assertFalse(apres.annoncer());
+    }
+
+    @Test
+    void leBuildDAvantRevientEtLeFautifNEstPlusRepris() throws Exception {
+        assertEquals(MajFloodgate.Etat.POSE, maj().verifier(jarEnPlace, candidat -> null).etat());
+        Precedents.Attente a = precedents().attente("floodgate");
+        assertEquals("2.2.5 b150", a.version());
+        assertEquals("2.2.5 b143", a.avant());
+        assertTrue(Precedents.enPlace(a));
+        // Un build encore plus récent avant le redémarrage : le jar gardé reste celui qui marche
+        builds.put(151, jar(151, "code 151"));
+        assertEquals(MajFloodgate.Etat.POSE, maj().verifier(jarEnPlace, candidat -> null).etat());
+        assertEquals(143, Jars.identite(precedents().jar("floodgate")).build());
+
+        precedents().remettre(precedents().attente("floodgate"), jarEnPlace);
+        assertEquals(143, Jars.identite(jarEnPlace).build());
+        assertFalse(Files.exists(jarEnPlace.resolveSibling("shversions").resolve("precedent")));
+        memoire = new Memoire(jarEnPlace.resolveSibling("shversions").resolve("etat.yml"));
+        MajFloodgate.Bilan b = maj().verifier(jarEnPlace, candidat -> {
+            throw new AssertionError("un build qui a fait échouer un redémarrage n'est plus jamais essayé");
+        });
+        assertEquals(MajFloodgate.Etat.A_JOUR, b.etat());
+        assertTrue(b.detail().contains("2.2.5 b151 a fait échouer un redémarrage"), b.detail());
     }
 
     @Test

@@ -14,6 +14,10 @@ redemarrage-annonce: "&7&l« &e&lSH &8&l» &7Le proxy redémarre dans &e{minutes
 # Message des joueurs déconnectés par ce redémarrage. {version}
 redemarrage-deconnexion: "&7&l« &e&lSH &8&l» &7Redémarrage du proxy pour accepter Minecraft &e{version}&7.\n&7Reconnecte-toi dans une minute."
 
+# Les mêmes quand le proxy redémarre pour reprendre l'ancienne version d'une mise à jour annulée. {minutes}
+redemarrage-retour-annonce: "&7&l« &e&lSH &8&l» &7Le proxy redémarre dans &e{minutes} min&7."
+redemarrage-retour-deconnexion: "&7&l« &e&lSH &8&l» &7Redémarrage du proxy.\n&7Reconnecte-toi dans une minute."
+
 # /shversions sans argument ou avec une sous-commande inconnue. {subcommands} : sous-commandes permises.
 usage: "&7&l« &c&lSH &8&l» &7Utilisation : &c/shversions <{subcommands}>"
 
@@ -27,6 +31,8 @@ status-serveur-eteint: "&8  ▪ &7{serveur} : &e{min} &7à &e{max} &8(ne répond
 status-serveur-muet: "&8  ▪ &7{serveur} : &cjamais répondu &8({erreur})"
 # {version} : Velocity en place, {max} : plus récente version de Minecraft qu'il connaît.
 status-velocity: "&7&l« &e&lSH &8&l» &7Velocity &e{version}&7, Minecraft jusqu'à &e{max}&7."
+# {nom}, {build} : en service depuis ce démarrage, l'ancienne version est encore gardée
+status-validation: "&7&l« &e&lSH &8&l» &e{nom} {build}&7, premier démarrage en cours de vérification."
 # {etat} : un des textes maj-* ci-dessous.
 status-maj: "&7&l« &e&lSH &8&l» &7Mise à jour : {etat}"
 # {date}
@@ -37,6 +43,7 @@ status-redemarrage: "&7&l« &e&lSH &8&l» &7Redémarrage du proxy prévu le &e{d
 maj-a-jour: "&aà jour&7, le proxy connaît Minecraft {sortie} &8({date})"
 maj-en-attente: "&eMinecraft {sortie} pas encore connue&7 : {detail} &8({date})"
 maj-pose: "&aVelocity {build} posé&7 pour Minecraft {sortie}, en service au prochain redémarrage &8({date})"
+maj-essai-rate: "&cessai raté&7 : Velocity {build}, {detail} &8({date})"
 maj-erreur: "&cerreur&7 : {detail} &8({date})"
 maj-jamais: "&7aucune recherche encore (la première une minute après le démarrage)"
 maj-coupee: "&ecoupée &7(mise-a-jour.actif dans config.yml)"
@@ -51,15 +58,29 @@ reload-ok: "&7&l« &a&lSH &8&l» &7Configuration rechargée."
 reload-error: "&7&l« &c&lSH &8&l» &7Rechargement refusé, ancienne configuration gardée : &c{fichier} &7({erreur})."
 
 # Floodgate. Dans la console et sur Discord, les couleurs sont retirées ; sur Discord le mot « proxy » est écrit devant.
-# Build de Floodgate posé. {detail} : « Floodgate 2.2.5 b150 posé à la place de 2.2.5 b143, démarré à vide en 12,3 s »,
+# Build de Floodgate posé. {detail} : « Floodgate 2.2.5 b150 posé à la place de 2.2.5 b143, essayé avec tous nos plugins »,
 # {build} : « 2.2.5 b150 ».
 pose-floodgate: "{detail} : actif au prochain redémarrage du proxy."
 # Jar en place qui n'est pas le build officiel qu'il dit être (une seule annonce par jar). {detail}, {build} : dernier build.
 non-officiel-floodgate: "{detail}. Il reste en place, le build {build} n'est pas posé : remplacez-le par le jar officiel pour reprendre les mises à jour automatiques."
-# Empreinte différente du site, ou test de démarrage raté (une seule annonce). {detail}
+# Empreinte différente du site, ou essai raté (une seule annonce). {detail}
 erreur-floodgate: "{detail}. Rien n'est posé."
 # Velocity posé (le redémarrage du proxy qui le met en service est annoncé plus haut aux joueurs). {build}, {sortie}
 pose-velocity: "Velocity {build} posé pour Minecraft {sortie} : actif au prochain redémarrage du proxy."
+# L'essai échoue aussi avec les jars en place (une seule annonce) : il ne dit rien des nouveaux. {detail}
+essai-impossible: "Mise à jour du proxy en attente, {detail}. À regarder, ou à poser sans essai (test-de-demarrage dans config.yml)."
+# Velocity qui a raté son essai avec nos plugins (une seule annonce par build). {build}, {sortie}, {detail} : ce qui casse
+essai-rate-velocity: "Velocity {build} (Minecraft {sortie}) a raté son essai sur un proxy jetable : {detail}. Rien n'est posé ; en attendant un build qui marche, les joueurs en Minecraft {sortie} ne peuvent pas entrer."
+
+# Mise à jour annulée après le redémarrage : l'ancienne version revient. {nom} : Velocity ou Floodgate, {build} : la version
+# fautive, {avant} : l'ancienne, {plugins} : ceux qui ne se chargent plus, {suite} : un texte suite-*.
+echec-velocity: "Velocity {build} : ces plugins ne se chargent plus avec lui : {plugins}. L'ancienne version ({avant}) est remise et celle-ci ne sera plus reprise. {suite} D'ici là, ce que font ces plugins est coupé sur le réseau."
+echec-floodgate: "Floodgate {build} ne s'est pas chargé. L'ancienne version ({avant}) est remise et celle-ci ne sera plus reprise. {suite} D'ici là, les joueurs Bedrock ne peuvent pas entrer."
+# {n} : nombre de démarrages, {minutes} : mise-a-jour.validation-minutes
+echec-boucle: "{nom} {build} : le proxy a démarré {n} fois sans jamais tenir {minutes} min. L'ancienne version ({avant}) est remise et celle-ci ne sera plus reprise. {suite}"
+# {date} : redémarrage prévu par mise-a-jour.heure-redemarrage
+suite-date: "Elle revient au redémarrage du {date}."
+suite-prochain: "Elle revient au prochain redémarrage du proxy."
 
 # /shversions status, partie Floodgate. {version} : version en service, {attente} : texte status-floodgate-attente ou rien.
 status-floodgate: "&7&l« &e&lSH &8&l» &7Floodgate &e{version}{attente}"

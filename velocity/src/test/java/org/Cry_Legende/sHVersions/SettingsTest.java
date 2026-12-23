@@ -35,7 +35,10 @@ class SettingsTest {
     void laConfigDuJarSeLit() throws Exception {
         SHVersions.Settings s = SHVersions.parse(yaml("config.yml"), messages());
         assertEquals(Set.of("test"), s.serveursIgnores());
-        assertEquals(Set.of("STABLE", "BETA"), s.canaux());
+        assertEquals(Set.of("STABLE", "BETA"), s.sources().canaux());
+        assertEquals("https://fill.papermc.io/v3/projects/velocity", s.sources().projet());
+        assertTrue(s.sources().manifeste().startsWith("https://piston-meta.mojang.com/"));
+        assertEquals(5, s.validation());
         assertEquals(LocalTime.of(3, 0), s.heureRedemarrage());
         assertEquals(List.of(5, 1), s.annonces());
         assertTrue(s.listeServeurs() && s.refuser() && s.majActive() && s.testDemarrage());
@@ -79,10 +82,36 @@ class SettingsTest {
         maj.put("canaux", List.of());
         assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
         maj.put("canaux", List.of("BETA"));
+        maj.put("source", "http://exemple.fr/velocity");
+        assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
+        maj.put("source", "https://fill.papermc.io/v3/projects/velocity");
+        maj.put("validation-minutes", 0);
+        assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
+        maj.put("validation-minutes", 5);
         maj.put("heure-redemarrage", "trois heures");
         assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
         maj.put("heure-redemarrage", "03:00");
         maj.put("fuseau", "Lune/Base");
         assertThrows(SHVersions.ConfigException.class, () -> SHVersions.parse(config, messages()));
+    }
+
+    /** Le numéro affiché par le proxy vient de l'annotation : il doit suivre celui du pom. */
+    @Test
+    void laVersionAfficheeEstCelleDuPom() throws Exception {
+        String pom = java.nio.file.Files.readString(java.nio.file.Path.of("pom.xml"));
+        String version = pom.replaceAll("(?s).*?<parent>.*?<version>([^<]+)</version>.*", "$1");
+        assertEquals(version, SHVersions.class.getAnnotation(com.velocitypowered.api.plugin.Plugin.class).version());
+    }
+
+    @Test
+    void lesTextesDuRetourSontLa() throws Exception {
+        Map<String, String> m = messages();
+        for (String cle : List.of("essai-rate-velocity", "essai-impossible", "echec-velocity", "echec-floodgate", "echec-boucle", "suite-date", "suite-prochain",
+            "status-validation", "maj-essai-rate", "redemarrage-retour-annonce", "redemarrage-retour-deconnexion")) {
+            assertTrue(m.containsKey(cle), cle);
+        }
+        for (String cle : List.of("echec-velocity", "echec-floodgate", "echec-boucle")) {
+            assertTrue(m.get(cle).contains("{build}") && m.get(cle).contains("{avant}") && m.get(cle).contains("{suite}"), cle);
+        }
     }
 }

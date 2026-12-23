@@ -18,12 +18,14 @@ import java.util.stream.Stream;
 
 /**
  * Remplace le jar de Floodgate du proxy par le dernier build du site de GeyserMC, quand il est plus récent. Le jar est
- * vérifié (empreinte SHA-256 du site), démarré à vide sur un proxy jetable, puis posé sous le nom du jar en place : le
- * proxy en marche garde l'ancien fichier, le prochain démarrage prend le nouveau.
+ * vérifié (empreinte SHA-256 du site), essayé avec nos autres plugins sur un proxy jetable, puis posé sous le nom du jar en
+ * place : le proxy en marche garde l'ancien fichier, le prochain démarrage prend le nouveau.
  */
 final class MajFloodgate {
 
     private static final String PLATEFORME = "velocity";
+    /** Identifiant du plugin, et son nom dans {@link Precedents}. */
+    static final String FLOODGATE = "floodgate";
 
     enum Etat { A_JOUR, POSE, NON_OFFICIEL, ERREUR, ABSENT }
 
@@ -50,11 +52,6 @@ final class MajFloodgate {
         }
     }
 
-    /** Démarre un proxy jetable avec ce jar de Floodgate seul ; rend {@code null} s'il démarre, sinon la raison. */
-    interface Testeur {
-        String tester(Path candidat) throws IOException, InterruptedException;
-    }
-
     /** L'empreinte du fichier téléchargé n'est pas celle du site. */
     static final class EmpreinteException extends IOException {
         EmpreinteException(String message) {
@@ -65,22 +62,24 @@ final class MajFloodgate {
     private final Path travail;
     private final SHVersions.ReglagesFloodgate reglages;
     private final Memoire memoire;
+    private final Precedents precedents;
     private final Http http;
-    /** Builds qui ont raté leur test de démarrage : pas retentés avant le prochain démarrage du proxy. */
+    /** Builds qui ont raté leur essai : pas retentés avant le prochain démarrage du proxy (un de nos plugins a pu être mis à jour). */
     private final Set<String> rates = ConcurrentHashMap.newKeySet();
 
-    MajFloodgate(Path travail, SHVersions.ReglagesFloodgate reglages, Memoire memoire) {
+    MajFloodgate(Path travail, SHVersions.ReglagesFloodgate reglages, Memoire memoire, Precedents precedents) {
         this.travail = travail;
         this.reglages = reglages;
         this.memoire = memoire;
+        this.precedents = precedents;
         this.http = new Http(reglages.hotes(), reglages.tailleMax());
     }
 
     /**
      * @param jarEnPlace jar de Floodgate du proxy, {@code null} s'il n'est pas installé
-     * @param testeur    test de démarrage ; {@code null} : pas de test
+     * @param testeur    essaie le nouveau jar avec nos autres plugins ; {@code null} : pas d'essai
      */
-    Bilan verifier(Path jarEnPlace, Testeur testeur) throws InterruptedException {
+    Bilan verifier(Path jarEnPlace, EssaiProxy.Testeur testeur) throws InterruptedException {
         try {
             nettoyer();
             return chercher(jarEnPlace, testeur);
@@ -102,7 +101,7 @@ final class MajFloodgate {
         }
     }
 
-    private Bilan chercher(Path jarEnPlace, Testeur testeur) throws IOException, InterruptedException {
+    private Bilan chercher(Path jarEnPlace, EssaiProxy.Testeur testeur) throws IOException, InterruptedException {
         if (jarEnPlace == null) {
             return bilan(Etat.ABSENT, null, "Floodgate n'est pas installé : rien à suivre", false);
         }
@@ -132,9 +131,12 @@ final class MajFloodgate {
                     nouveau);
             }
         }
+        if (precedents.refusee(FLOODGATE, dernier.nom())) {
+            return bilan(Etat.A_JOUR, dernier.nom(), "Floodgate " + dernier.nom() + " a fait échouer un redémarrage, le build suivant "
+                + "est attendu", false);
+        }
         if (rates.contains(dernier.nom())) {
-            return bilan(Etat.ERREUR, dernier.nom(), "Floodgate " + dernier.nom() + " a raté son test de démarrage",
-                false);
+            return bilan(Etat.ERREUR, dernier.nom(), "Floodgate " + dernier.nom() + " a raté son essai", false);
         }
         Files.createDirectories(travail);
         Path jar = travail.resolve("floodgate-" + dernier.version() + "-" + dernier.id() + ".jar");
@@ -148,7 +150,6 @@ final class MajFloodgate {
         }
         String test = "";
         if (testeur != null) {
-            long debut = System.nanoTime();
             String erreur = testeur.tester(jar);
             if (erreur != null) {
                 rates.add(dernier.nom());
@@ -157,11 +158,13 @@ final class MajFloodgate {
                 if (nouveau) {
                     memoire.retenir(cle, dernier.nom());
                 }
-                return bilan(Etat.ERREUR, dernier.nom(), "Floodgate " + dernier.nom() + " : test de démarrage raté : "
+                return bilan(Etat.ERREUR, dernier.nom(), "Floodgate " + dernier.nom() + " a raté son essai sur un proxy jetable : "
                     + erreur, nouveau);
             }
-            test = String.format(java.util.Locale.FRANCE, ", démarré à vide en %.1f s", (System.nanoTime() - debut) / 1e9);
+            test = ", essayé avec tous nos plugins";
         }
+        precedents.garder(FLOODGATE, jarEnPlace);
+        precedents.attendre(FLOODGATE, jarEnPlace, dernier.nom(), jar, version + " b" + build);
         Pose.poser(jar, jarEnPlace, jarEnPlace);
         return bilan(Etat.POSE, dernier.nom(), "Floodgate " + dernier.nom() + " posé à la place de " + version + " b"
             + build + test, true);

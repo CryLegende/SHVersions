@@ -45,6 +45,7 @@ class MajViaTest {
     private Path plugins;
     private Path travail;
     private Memoire memoire;
+    private MajVia.Essayeur essayeur;
 
     /** Jar de Via : un plugin.yml et quelques classes. */
     static byte[] jar(String nom, String version, String code, String build) throws IOException {
@@ -170,8 +171,28 @@ class MajViaTest {
 
     private MajVia maj(String... canaux) {
         Reglages r = new Reglages(true, 0, 360, canaux.length == 0 ? List.of("Release") : List.of(canaux), true, List.of("VersionInfo.class"), base + "/api/v1",
-            Set.of("127.0.0.1"), 10_000_000, "essai", java.time.ZoneId.of("Europe/Paris"), "", "SkyHand", Map.of());
-        return new MajVia(plugins, travail, r, memoire);
+            Set.of("127.0.0.1"), 10_000_000, "essai", java.time.ZoneId.of("Europe/Paris"), "", "SkyHand", Map.of(), null, 5, false, "", 3);
+        return new MajVia(plugins, travail, r, memoire, precedents(), essayeur);
+    }
+
+    private Precedents precedents() {
+        return new Precedents(plugins.resolve("SHVersions"), memoire);
+    }
+
+    /** Un essai qui refuse ces versions de ViaVersion et note tout ce qu'on lui donne. */
+    private MajVia.Essayeur essai(boolean heure, List<String> essayees, String... refusees) {
+        return new MajVia.Essayeur() {
+            @Override
+            public boolean permis(java.time.LocalTime maintenant) {
+                return heure;
+            }
+
+            @Override
+            public String essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) {
+                essayees.add(versionDe(via) + " + " + versionDe(backwards) + " contre " + versionDe(viaEnPlace));
+                return List.of(refusees).contains(versionDe(via)) ? "arrêté tout seul" : null;
+            }
+        };
     }
 
     private String versionDe(Path jar) {
@@ -351,7 +372,80 @@ class MajViaTest {
         installer("ViaVersion.jar", jar("ViaVersion", "5.13.0", "code SkyHand modifié", "b"));
         installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.0"));
         Reglages r = new Reglages(true, 0, 360, List.of("Release"), false, List.of(), base + "/api/v1",
-            Set.of("127.0.0.1"), 10_000_000, "essai", java.time.ZoneId.of("Europe/Paris"), "", "SkyHand", Map.of());
-        assertEquals(MajVia.Etat.POSE, new MajVia(plugins, travail, r, memoire).verifier().etat());
+            Set.of("127.0.0.1"), 10_000_000, "essai", java.time.ZoneId.of("Europe/Paris"), "", "SkyHand", Map.of(), null, 5, false, "", 3);
+        assertEquals(MajVia.Etat.POSE, new MajVia(plugins, travail, r, memoire, precedents(), null).verifier().etat());
+    }
+
+    @Test
+    void uneVersionTrouvéeEnJournéeAttendLHeureDeSonEssai() throws Exception {
+        publier("5.13.2", "5.13.0");
+        installer("ViaVersion.jar", jars.get("ViaVersion/5.13.0"));
+        installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.0"));
+        List<String> essayees = new java.util.ArrayList<>();
+        essayeur = essai(false, essayees);
+        MajVia.Bilan b = maj().verifier();
+        assertEquals(MajVia.Etat.TROUVE, b.etat());
+        assertEquals("ViaVersion 5.13.2 et ViaBackwards 5.13.2", b.detail());
+        assertEquals(List.of(), essayees);
+        assertFalse(Files.exists(plugins.resolve("update")));
+        essayeur = essai(true, essayees);
+        assertEquals(MajVia.Etat.POSE, maj().verifier().etat());
+        assertEquals(List.of("5.13.2 + 5.13.2 contre 5.13.0"), essayees);
+    }
+
+    @Test
+    void unePaireQuiRateSonEssaiNEstJamaisPoséeNiReprise() throws Exception {
+        publier("5.13.2", "5.13.0");
+        installer("ViaVersion.jar", jars.get("ViaVersion/5.13.0"));
+        installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.0"));
+        List<String> essayees = new java.util.ArrayList<>();
+        essayeur = essai(true, essayees, "5.13.2");
+        MajVia.Bilan b = maj().verifier();
+        assertEquals(MajVia.Etat.ESSAI_RATE, b.etat());
+        assertTrue(b.annoncer() && b.detail().contains("ViaVersion 5.13.2 et ViaBackwards 5.13.2 : arrêté tout seul"), b.detail());
+        assertEquals(2, essayees.size(), "le nouveau ViaVersion avec les deux ViaBackwards");
+        assertFalse(Files.exists(plugins.resolve("update")));
+        assertFalse(Files.exists(plugins.resolve("SHVersions/precedent")));
+        memoire = new Memoire(plugins.resolve("SHVersions").resolve("etat.yml"));
+        assertEquals(MajVia.Etat.A_JOUR, maj().verifier().etat());
+        assertEquals(2, essayees.size(), "plus jamais essayée, même après un redémarrage");
+    }
+
+    @Test
+    void laVersionDAvantEstGardéePuisRevientEtLaFautiveNEstPlusReprise() throws Exception {
+        publier("5.13.2", "5.13.0");
+        installer("ViaVersion.jar", jars.get("ViaVersion/5.13.0"));
+        installer("ViaBackwards.jar", jars.get("ViaBackwards/5.13.0"));
+        assertEquals(MajVia.Etat.POSE, maj().verifier().etat());
+        assertEquals("5.13.0", versionDe(precedents().jar("ViaVersion")));
+        assertFalse(Precedents.enPlace(precedents().attente("ViaVersion")), "pas encore en service");
+        redemarrer();
+        List<Precedents.Attente> attentes = precedents().attentes("ViaVersion", "ViaBackwards");
+        assertEquals(2, attentes.size());
+        assertTrue(attentes.stream().allMatch(Precedents::enPlace));
+        assertEquals("5.13.0", attentes.getFirst().avant());
+
+        MajVia.revenir(precedents(), attentes);
+        assertEquals("5.13.0", versionDe(plugins.resolve("update/ViaVersion.jar")));
+        assertEquals("5.13.0", versionDe(plugins.resolve("update/ViaBackwards.jar")));
+        assertEquals(List.of(), precedents().attentes("ViaVersion", "ViaBackwards"));
+        assertFalse(Files.exists(plugins.resolve("SHVersions/precedent")), "plus rien n'est gardé");
+        redemarrer();
+        assertEquals("5.13.0", versionDe(plugins.resolve("ViaVersion.jar")));
+        assertEquals(MajVia.Etat.A_JOUR, maj().verifier().etat(), "la 5.13.2 n'est plus jamais reprise");
+    }
+
+    @Test
+    void uneDeuxièmePoseAvantLeDémarrageGardeToujoursLaVersionQuiMarche() throws Exception {
+        publierDeveloppement();
+        maj("Release", "Snapshot").verifier();
+        versionsParProjet.put("ViaVersion", List.of("5.13.3-SNAPSHOT+1171", "5.13.2"));
+        assertEquals(List.of("ViaVersion 5.13.3-SNAPSHOT+1171"), maj("Release", "Snapshot").verifier().poses());
+        assertEquals("5.13.2", versionDe(precedents().jar("ViaVersion")));
+        Precedents.Attente a = precedents().attente("ViaVersion");
+        assertEquals("5.13.3-SNAPSHOT+1171", a.version());
+        assertEquals("5.13.2", a.avant());
+        redemarrer();
+        assertTrue(Precedents.enPlace(precedents().attente("ViaVersion")));
     }
 }

@@ -14,15 +14,21 @@
 #
 # Mise à jour de Velocity : quand la dernière version de Minecraft n'est pas connue du proxy, le plugin prend chez
 # PaperMC le dernier build de Velocity de la même version majeure que celui en place, vérifie son empreinte et qu'il
-# connaît cette version, le démarre à vide sur une adresse locale, puis remplace d'un coup le jar du proxy. Le proxy
-# le met en service à l'heure de redémarrage ci-dessous, joueurs prévenus avant, ou plus tôt s'il redémarre pour une
-# autre raison. Aucun jar téléchargé ne reste dans le dossier du plugin.
+# connaît cette version, l'essaie avec une copie de tous nos plugins sur un proxy jetable (adresse locale, sans réseau ni
+# réglages : aucune de nos bases n'est touchée), puis remplace d'un coup le jar du proxy. Le proxy le met en service à
+# l'heure de redémarrage ci-dessous, joueurs prévenus avant, ou plus tôt s'il redémarre pour une autre raison.
 #
 # Mise à jour de Floodgate : sans lui, les joueurs Bedrock ne peuvent plus entrer. Le plugin lit sur le site de GeyserMC
 # (download.geysermc.org) le dernier build de la même version majeure que celui en place, vérifie son empreinte
-# SHA-256, le démarre sur un proxy jetable (sans toucher au vrai) et le pose sous le nom du jar en place. Il prend effet
+# SHA-256, l'essaie de la même façon avec nos autres plugins et le pose sous le nom du jar en place. Il prend effet
 # au prochain redémarrage du proxy ; aucun redémarrage n'est provoqué. Un jar en place qui n'est pas le build officiel
 # qu'il dit être (jar modifié) n'est jamais remplacé : le staff en est prévenu une seule fois.
+#
+# Retour en arrière : le jar remplacé est gardé dans precedent/ du dossier du plugin. Au premier démarrage avec le nouveau,
+# tous les plugins d'avant doivent se charger pendant validation-minutes ; l'ancien est alors effacé. Sinon il est remis sur
+# le disque, repris au redémarrage suivant, et la version fautive n'est plus jamais reprise. Un Velocity qui ne démarre pas
+# du tout ne peut pas se réparer lui-même : c'est un serveur de jeu qui remet l'ancien jar (partie Paper de SHVersions,
+# section proxy de son config.yml, à régler sur un seul serveur).
 #
 # Staff prévenu : console du proxy et webhook Discord (section discord) quand un jar est posé, qu'un jar maison reste en
 # place ou qu'un build échoue à son test. ViaVersion et ViaBackwards se mettent à jour sur chaque serveur de jeu par la
@@ -59,8 +65,12 @@ mise-a-jour:
   canaux:
     - STABLE
     - BETA
-  # Démarre le nouveau jar à vide avant de le poser ; un build qui ne démarre pas n'est jamais posé.
+  # Démarre un proxy jetable avec le nouveau jar et une copie de tous nos plugins avant de le poser. Un build avec lequel un
+  # de nos plugins ne se charge plus n'est pas posé.
   test-de-demarrage: true
+  # Minutes pendant lesquelles un nouveau jar (Velocity ou Floodgate) doit tenir après son premier démarrage avant que
+  # l'ancien soit effacé.
+  validation-minutes: 5
   # Heure du redémarrage qui met le nouveau jar en service. Vide : au prochain redémarrage du proxy, quel qu'il soit.
   heure-redemarrage: "03:00"
   # Fuseau de l'heure de redémarrage.
@@ -69,6 +79,9 @@ mise-a-jour:
   annonces-minutes:
     - 5
     - 1
+  # Liste des versions de Minecraft (Mojang) et projet Velocity de l'API de PaperMC, sans / à la fin.
+  manifeste: "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+  source: "https://fill.papermc.io/v3/projects/velocity"
 
 floodgate:
   # Cherche et pose les nouveaux builds de Floodgate.
@@ -80,8 +93,8 @@ floodgate:
   # Ne remplace un jar que s'il est identique au build officiel dont il porte le numéro.
   # false : remplace n'importe quel jar plus ancien que le dernier build.
   verifier-jar-en-place: true
-  # Démarre le nouveau jar sur un proxy jetable (sans autre plugin) avant de le poser ; un build qui ne démarre pas
-  # n'est jamais posé ni retenté avant le prochain démarrage du proxy.
+  # Démarre un proxy jetable avec le nouveau jar et une copie de nos autres plugins avant de le poser ; un build qui n'y
+  # marche pas n'est pas posé, ni retenté avant le prochain démarrage du proxy.
   test-de-demarrage: true
   # Projet Floodgate sur le site de GeyserMC, sans / à la fin.
   source: "https://download.geysermc.org/v2/projects/floodgate"

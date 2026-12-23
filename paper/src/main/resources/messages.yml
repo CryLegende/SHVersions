@@ -8,8 +8,39 @@ pose-via: "{plugins} : mise à jour posée, active au prochain démarrage."
 # place. {detail} : ce qui le distingue, {cible} : dernière sortie.
 non-officiel: "{detail}. Il reste en place, la {cible} n'est pas posée : remplacez-le par le jar officiel pour reprendre les mises à jour automatiques."
 
-# Annonce quand ViaVersion ou ViaBackwards n'a pas démarré : la dernière version publiée est posée à sa place.
-# {plugins} : ce qui a été posé.
+# Annonce quand de nouveaux jars ont raté leur essai sur le serveur jetable. {detail} : lesquels et pourquoi.
+essai-rate: "{detail}. Rien n'est posé, cette version ne sera plus reprise et celle en place continue."
+
+# Annonce (une seule fois) quand l'essai échoue aussi avec les jars en place : il ne dit rien des nouveaux. {detail}
+essai-impossible: "Mise à jour de Via en attente, {detail}, même avec les jars en place. À regarder, ou à poser sans essai (essai.actif dans config.yml)."
+
+# Console, quand une nouvelle version a tenu son premier démarrage. {plugins}
+validee-via: "{plugins} : premier démarrage réussi, l'ancienne version gardée est effacée."
+
+# Annonce quand une nouvelle version n'a pas tenu son premier démarrage : l'ancienne revient. {plugins} : la nouvelle,
+# {avant} : l'ancienne, {raison} : un texte raison-*, {suite} : un texte suite-*, {perte} : un texte perte-* ou rien.
+echec-via: "{plugins} : {raison}. L'ancienne version ({avant}) est remise et celle-ci ne sera plus reprise. {suite} {perte}"
+raison-via: "ViaVersion n'a pas démarré"
+raison-backwards: "ViaBackwards n'a pas démarré"
+# {versions} : « 1.19.4, 1.20.1 »
+raison-versions: "le serveur n'accepte plus Minecraft {versions}"
+# {n} : nombre de démarrages, {minutes} : via.validation-minutes
+raison-boucle: "le serveur a démarré {n} fois sans jamais tenir {minutes} min"
+suite-demarrage: "Elle revient au prochain démarrage."
+suite-redemarrage: "Le serveur redémarre tout de suite, une seule fois, pour la reprendre."
+# Ce que les joueurs perdent d'ici là. {minecraft} : version de Minecraft du serveur.
+perte-via: "D'ici là, seuls les joueurs en Minecraft {minecraft} peuvent entrer."
+perte-backwards: "D'ici là, les joueurs dont la version est plus ancienne que {minecraft} ne peuvent pas entrer."
+perte-versions: "D'ici là, les joueurs en Minecraft {versions} ne peuvent pas entrer."
+# Le même, quand l'ancienne version n'a pas pu être remise. {erreur}
+echec-via-erreur: "{plugins} : {raison}, et l'ancienne version n'a pas pu être remise ({erreur}) : à faire à la main."
+
+# Surveillance du proxy : il ne répondait plus après une mise à jour. {plugins}, {avant}, {minutes} : temps sans réponse.
+proxy-remis: "{plugins} : le proxy ne démarrait plus après cette mise à jour. L'ancienne version ({avant}) est remise, celle-ci ne sera plus reprise, et le proxy répond de nouveau. Personne n'a pu entrer sur le réseau pendant {minutes} min."
+proxy-muet: "{plugins} : le proxy ne démarre plus depuis {minutes} min. L'ancienne version ({avant}) est remise mais il ne répond toujours pas : personne ne peut entrer sur le réseau, à regarder tout de suite."
+
+# Annonce quand ViaVersion ou ViaBackwards n'a pas démarré et qu'aucune version d'avant n'était gardée : la dernière
+# version publiée est posée à sa place. {plugins} : ce qui a été posé.
 retour-via: "ViaVersion ou ViaBackwards n'a pas démarré. {plugins} posés à la place, actifs au prochain démarrage."
 
 # Annonce (une seule fois) quand l'empreinte d'un fichier téléchargé n'est pas celle de Hangar : rien n'est posé. {detail}
@@ -32,7 +63,12 @@ status-prochaine: "&7&l« &e&lSH &8&l» &7Prochaine recherche vers &e{date}&7."
 
 # Mots mis à la place de {etat}. {cible} : version visée, {detail} : explication, {date} : heure de la recherche.
 maj-a-jour: "&aà jour&7 : {detail} &8({date})"
+# {debut}, {fin} : heures où un essai peut se faire
+maj-trouve: "&a{detail}&7 : essai entre {debut} et {fin}, puis pose &8({date})"
 maj-pose: "&a{detail} &7(active au prochain démarrage) &8({date})"
+maj-essai-rate: "&cessai raté&7 : {detail} &8({date})"
+# {plugins} : en service depuis ce démarrage, l'ancienne version est encore gardée
+maj-a-valider: "&e{plugins}&7, premier démarrage en cours de vérification"
 maj-non-officiel: "&ejar en place non officiel&7 : {detail} &8({date})"
 maj-erreur: "&cerreur&7 : {detail} &8({date})"
 maj-absent: "&7{detail} &8({date})"

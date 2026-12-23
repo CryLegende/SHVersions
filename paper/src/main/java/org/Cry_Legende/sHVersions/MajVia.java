@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,8 +18,9 @@ import java.util.stream.Stream;
 /**
  * Pose les nouvelles versions de ViaVersion et de ViaBackwards dans le dossier update de Paper, sous le nom du jar en
  * place : Paper les met en service au prochain démarrage, rien ne change avant. Les jars sont vérifiés (empreinte de
- * Hangar, nom et version lus dans le jar, ViaBackwards retrouve dans ViaVersion tout ce qu'il y appelle) avant d'en
- * poser un seul. Une paire qui n'a pas démarré est écartée et remplacée par la dernière version publiée.
+ * Hangar, nom et version lus dans le jar, ViaBackwards retrouve dans ViaVersion tout ce qu'il y appelle), puis essayés
+ * sur un serveur jetable ({@link EssaiVia}), avant d'en poser un seul. Les jars en place sont gardés jusqu'à ce que les
+ * nouveaux aient tenu un vrai démarrage ({@link Precedents}). Une paire qui n'a pas démarré est écartée.
  */
 final class MajVia {
 
@@ -31,7 +33,8 @@ final class MajVia {
     private static final int ESSAIS = 4;
     private static final String REFUSEES = "via.paires-refusees";
 
-    enum Etat { A_JOUR, POSE, NON_OFFICIEL, ERREUR, ABSENT }
+    /** TROUVE : une nouvelle version attend l'heure de son essai. ESSAI_RATE : elle l'a raté, elle est écartée. */
+    enum Etat { A_JOUR, TROUVE, POSE, NON_OFFICIEL, ESSAI_RATE, ERREUR, ABSENT }
 
     /**
      * Résultat d'une recherche.
@@ -39,7 +42,7 @@ final class MajVia {
      * @param cible    sortie visée, {@code null} si la recherche n'a pas pu la déterminer
      * @param poses    jars posés par cette recherche (« ViaVersion 5.13.3 »)
      * @param detail   explication pour la console et /shversions status
-     * @param plugin   plugin concerné par un jar non officiel ou une empreinte refusée, sinon {@code null}
+     * @param plugin   plugin concerné par un jar non officiel, « empreinte » ou « essai » pour une erreur à annoncer, sinon {@code null}
      * @param annoncer le staff n'en a pas encore été prévenu (webhook)
      */
     record Bilan(Instant quand, Etat etat, String cible, List<String> poses, String detail, String plugin,
@@ -65,6 +68,19 @@ final class MajVia {
         }
     }
 
+    /** Essaie une paire de jars avant sa pose ({@link EssaiVia}). */
+    interface Essayeur {
+        /** L'heure permet un essai. */
+        boolean permis(LocalTime heure);
+
+        /**
+         * @param backwards jar de ViaBackwards, {@code null} s'il n'est pas installé
+         * @return {@code null} si la paire marche, sinon ce qui ne va pas
+         * @throws Essai.ImpossibleException même la paire en place échoue : l'essai ne dit rien de la nouvelle
+         */
+        String essayer(Path via, Path backwards, Path viaEnPlace, Path backwardsEnPlace) throws IOException, InterruptedException;
+    }
+
     /** L'empreinte du fichier téléchargé n'est pas celle que Hangar donne. */
     static final class EmpreinteException extends IOException {
         EmpreinteException(String message) {
@@ -80,14 +96,19 @@ final class MajVia {
     private final Http http;
     private final Reglages reglages;
     private final Memoire memoire;
+    private final Precedents precedents;
+    private final Essayeur essai;
     private final Map<Path, CacheJar> cache = new HashMap<>();
     private volatile boolean enPanne;
 
-    MajVia(Path plugins, Path travail, Reglages reglages, Memoire memoire) {
+    /** @param essai serveur jetable qui essaie chaque paire avant sa pose ; {@code null} : pas d'essai */
+    MajVia(Path plugins, Path travail, Reglages reglages, Memoire memoire, Precedents precedents, Essayeur essai) {
         this.plugins = plugins;
         this.travail = travail;
         this.reglages = reglages;
         this.memoire = memoire;
+        this.precedents = precedents;
+        this.essai = essai;
         this.http = new Http(reglages.hotes(), reglages.tailleMax());
     }
 
@@ -101,7 +122,9 @@ final class MajVia {
             nettoyer();
             return chercher();
         } catch (EmpreinteException e) {
-            return erreurEmpreinte(e);
+            return erreurAnnoncee("empreinte", e);
+        } catch (Essai.ImpossibleException e) {
+            return erreurAnnoncee("essai", e);
         } catch (IOException | RuntimeException e) {
             return bilan(Etat.ERREUR, null, List.of(), String.valueOf(e.getMessage()), null, false);
         } finally {
@@ -141,7 +164,8 @@ final class MajVia {
             candidats = List.of(secours);
         } else {
             candidats = enPanne ? List.of() : ChoixVia.candidats(sortiesVia, sortiesBackwards, enService,
-                backwardsEnService, refusees());
+                backwardsEnService, refusees()).stream().filter(c -> !(c.viaVersion() && precedents.refusee(VIA_VERSION, c.cible()))
+                && !(c.viaBackwards() && precedents.refusee(VIA_BACKWARDS, c.cibleBackwards()))).toList();
         }
         if (candidats.isEmpty()) {
             return bilan(Etat.A_JOUR, enService, List.of(), "ViaVersion " + enService + (backwards == null ? ""
@@ -164,8 +188,15 @@ final class MajVia {
             }
         }
 
+        // Une panne se répare tout de suite, sans attendre l'heure creuse : la version publiée remise a déjà servi
+        boolean essayer = essai != null && !enPanne;
+        if (essayer && !essai.permis(LocalTime.now(reglages.fuseau()))) {
+            ChoixVia.Choix c = candidats.getFirst();
+            return bilan(Etat.TROUVE, c.cible(), List.of(), noms(c), null, false);
+        }
         Files.createDirectories(travail);
         Map<String, Path> telecharges = new HashMap<>();
+        List<String> rates = new ArrayList<>();
         for (ChoixVia.Choix c : candidats.subList(0, Math.min(ESSAIS, candidats.size()))) {
             Path jarVia = c.viaVersion() ? telecharger(VIA_VERSION, c.cible(), sortiesVia, telecharges) : via.jarEffectif();
             Path jarBackwards = backwards == null ? null : c.viaBackwards()
@@ -174,10 +205,28 @@ final class MajVia {
                 refuser(c.paire());
                 continue;
             }
+            String erreur = essayer ? essai.essayer(jarVia, jarBackwards, via.jarEffectif(), backwards == null ? null
+                : backwards.jarEffectif()) : null;
+            memoire.oublier("via.essai");
+            if (erreur != null) {
+                refuser(c.paire());
+                rates.add(noms(c) + " : " + erreur);
+                continue;
+            }
             return poser(c, via, backwards, jarVia, jarBackwards);
+        }
+        if (!rates.isEmpty()) {
+            return bilan(Etat.ESSAI_RATE, enService, List.of(), String.join(" ; ", rates), null, true);
         }
         return bilan(Etat.A_JOUR, enService, List.of(), "ViaVersion " + enService + " gardé : la "
             + candidats.getFirst().cible() + " attend un ViaBackwards qui va avec", null, false);
+    }
+
+    /** « ViaVersion 5.13.3 et ViaBackwards 5.13.3 » : ce que cette paire change. */
+    private static String noms(ChoixVia.Choix c) {
+        String v = c.viaVersion() ? VIA_VERSION + " " + c.cible() : "";
+        String b = c.viaBackwards() ? VIA_BACKWARDS + " " + c.cibleBackwards() : "";
+        return v + (v.isEmpty() || b.isEmpty() ? "" : " et ") + b;
     }
 
     private Bilan poser(ChoixVia.Choix c, EnPlace via, EnPlace backwards, Path jarVia, Path jarBackwards)
@@ -195,14 +244,21 @@ final class MajVia {
             for (Path p : posees) {
                 Files.deleteIfExists(p);
             }
+            precedents.oublier(VIA_VERSION);
+            precedents.oublier(VIA_BACKWARDS);
             throw new IOException("pose impossible, rien n'est posé : " + e.getMessage());
         }
         return bilan(Etat.POSE, c.cible(), List.copyOf(noms), "posé dans update : " + String.join(", ", noms), null, true);
     }
 
     private void poserUn(EnPlace p, Path jar, String version, List<Path> posees, List<String> noms) throws IOException {
-        Path destination = plugins.resolve("update").resolve(p.jar().getFileName().toString());
+        Path destination = miseEnAttente(p.jar());
         String sha = Jars.sha256(jar);
+        if (!enPanne) {
+            // Une version qui ne démarre pas n'est pas une version à garder
+            precedents.garder(p.plugin(), p.jar());
+            precedents.attendre(p.plugin(), p.jar(), version, jar, p.version());
+        }
         Pose.poser(jar, destination, p.jar());
         posees.add(destination);
         noms.add(p.plugin() + " " + version);
@@ -211,6 +267,23 @@ final class MajVia {
 
     private List<Hangar.Sortie> sorties(String plugin, List<String> canaux) throws IOException, InterruptedException {
         return Hangar.sorties(http, reglages.hangar(), plugin, canaux, PLATEFORME);
+    }
+
+    // ------------------------------------------------------------------ retour à la version d'avant
+
+    /** Là où Paper prend les jars à mettre en service au prochain démarrage. */
+    static Path miseEnAttente(Path enPlace) {
+        return enPlace.resolveSibling("update").resolve(enPlace.getFileName().toString());
+    }
+
+    /**
+     * Les jars posés n'ont pas tenu leur premier démarrage : ceux d'avant reprennent leur place au prochain, et ces versions ne sont plus
+     * jamais reprises.
+     */
+    static void revenir(Precedents precedents, List<Precedents.Attente> attentes) throws IOException {
+        for (Precedents.Attente a : attentes) {
+            precedents.remettre(a, miseEnAttente(a.cible()));
+        }
     }
 
     // ------------------------------------------------------------------ paires refusées
@@ -308,13 +381,14 @@ final class MajVia {
         return fichier;
     }
 
-    private Bilan erreurEmpreinte(EmpreinteException e) {
-        String cle = "via.empreinte";
+    /** Erreur dite au staff une seule fois. {@code sujet} : empreinte ou essai. */
+    private Bilan erreurAnnoncee(String sujet, IOException e) {
+        String cle = "via." + sujet;
         boolean nouveau = !memoire.dejaAnnonce(cle, e.getMessage());
         if (nouveau) {
             memoire.retenir(cle, e.getMessage());
         }
-        return bilan(Etat.ERREUR, null, List.of(), e.getMessage(), "empreinte", nouveau);
+        return bilan(Etat.ERREUR, null, List.of(), e.getMessage(), sujet, nouveau);
     }
 
     // ------------------------------------------------------------------ jars en place

@@ -1,6 +1,9 @@
 package org.Cry_Legende.sHVersions;
 
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -25,10 +28,27 @@ import java.util.TreeSet;
  * @param webhook            webhook Discord du staff ; vide : rien n'est envoyé
  * @param nomWebhook         nom affiché par le webhook
  * @param messages           textes de messages.yml
+ * @param essai              serveur jetable qui essaie les jars avant de les poser ; {@code null} : pas d'essai
+ * @param validation         minutes pendant lesquelles une nouvelle version doit tenir avant que l'ancienne soit effacée
+ * @param redemarrer         ce serveur peut redémarrer une fois, tout seul, pour reprendre l'ancienne version
+ * @param proxy              dossier du proxy à surveiller, à partir de celui du serveur ; vide : aucun
+ * @param proxyDelai         minutes sans réponse du proxy avant de remettre sa version d'avant
  */
 record Reglages(boolean actif, int delaiDemarrage, int intervalle, List<String> canaux, boolean verifierEnPlace,
                 List<String> fichiersDeBuild, String hangar, Set<String> hotes, long tailleMax, String nomDuServeur,
-                ZoneId fuseau, String webhook, String nomWebhook, Map<String, String> messages) {
+                ZoneId fuseau, String webhook, String nomWebhook, Map<String, String> messages, Essai essai, int validation,
+                boolean redemarrer, String proxy, int proxyDelai) {
+
+    /**
+     * @param debut         première heure où un essai peut se faire
+     * @param fin           heure à partir de laquelle il ne peut plus
+     * @param dureeSecondes secondes laissées au serveur jetable pour démarrer
+     * @param memoireMo     sa mémoire, en Mo
+     * @param coeurs        cœurs où il tourne (liste de taskset) ; vide : ceux du serveur
+     * @param port          son port, sur l'adresse locale ; 0 : un port libre
+     */
+    record Essai(LocalTime debut, LocalTime fin, int dureeSecondes, int memoireMo, String coeurs, int port) {
+    }
 
     static final class ConfigException extends Exception {
         final String fichier;
@@ -45,6 +65,8 @@ record Reglages(boolean actif, int delaiDemarrage, int intervalle, List<String> 
         Map<?, ?> sources = section(config, "sources");
         Map<?, ?> serveur = optionnelle(config, "serveur");
         Map<?, ?> discord = optionnelle(config, "discord");
+        Map<?, ?> essai = optionnelle(config, "essai");
+        Map<?, ?> proxy = optionnelle(config, "proxy");
         int delai = entier(via, "delai-demarrage-minutes", 10, "via");
         if (delai < 0) {
             throw new ConfigException("config.yml", "via.delai-demarrage-minutes ne peut pas être négatif");
@@ -91,7 +113,44 @@ record Reglages(boolean actif, int delaiDemarrage, int intervalle, List<String> 
             hangar, Set.copyOf(hotes), tailleMo * 1024L * 1024L,
             String.valueOf(serveur.get("nom") == null ? "" : serveur.get("nom")).trim(), fuseau,
             String.valueOf(discord.get("webhook") == null ? "" : discord.get("webhook")).trim(),
-            String.valueOf(discord.get("nom") == null ? "SkyHand" : discord.get("nom")).trim(), Map.copyOf(messages));
+            String.valueOf(discord.get("nom") == null ? "SkyHand" : discord.get("nom")).trim(), Map.copyOf(messages),
+            Boolean.FALSE.equals(essai.get("actif")) ? null : essai(essai), auMoins(via, "validation-minutes", 5, 1, "via"),
+            Boolean.TRUE.equals(via.get("redemarrer-apres-echec")),
+            String.valueOf(proxy.get("dossier") == null ? "" : proxy.get("dossier")).trim(), auMoins(proxy, "delai-minutes", 3, 1, "proxy"));
+    }
+
+    private static Essai essai(Map<?, ?> section) throws ConfigException {
+        String coeurs = String.valueOf(section.get("coeurs") == null ? "" : section.get("coeurs")).trim();
+        if (!coeurs.matches("[0-9, -]*")) {
+            throw new ConfigException("config.yml", "essai.coeurs : une liste comme 8-15,24-31, ou vide");
+        }
+        return new Essai(heure(section, "debut", LocalTime.of(3, 30)), heure(section, "fin", LocalTime.of(5, 15)),
+            auMoins(section, "duree-max-secondes", 60, 10, "essai"), auMoins(section, "memoire-mo", 1024, 512, "essai"), coeurs,
+            auMoins(section, "port", 0, 0, "essai"));
+    }
+
+    private static LocalTime heure(Map<?, ?> section, String cle, LocalTime defaut) throws ConfigException {
+        Object v = section.get(cle);
+        if (v == null) {
+            return defaut;
+        }
+        if (v instanceof Number n && n.longValue() >= 0 && n.longValue() < 24 * 60) {
+            // Sans guillemets, YAML lit 3:30 comme un nombre en base 60 (210) : c'est le nombre de minutes
+            return LocalTime.of(n.intValue() / 60, n.intValue() % 60);
+        }
+        try {
+            return LocalTime.parse(String.valueOf(v).trim(), DateTimeFormatter.ofPattern("H:mm"));
+        } catch (DateTimeParseException e) {
+            throw new ConfigException("config.yml", "essai." + cle + " doit être une heure HH:MM");
+        }
+    }
+
+    private static int auMoins(Map<?, ?> section, String cle, int defaut, int minimum, String nomSection) throws ConfigException {
+        int valeur = entier(section, cle, defaut, nomSection);
+        if (valeur < minimum) {
+            throw new ConfigException("config.yml", nomSection + "." + cle + " doit valoir au moins " + minimum);
+        }
+        return valeur;
     }
 
     private static List<String> liste(Object valeur) {
