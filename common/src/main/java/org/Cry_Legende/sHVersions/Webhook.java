@@ -37,9 +37,8 @@ public final class Webhook {
             if (!"https".equalsIgnoreCase(uri.getScheme()) && !estLocal(uri)) {
                 return "l'adresse du webhook doit commencer par https://";
             }
-            HttpResponse<Void> reponse = CLIENT.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(charge)).build(),
-                HttpResponse.BodyHandlers.discarding());
+            HttpResponse<Void> reponse = Http.attendre(CLIENT, HttpRequest.newBuilder(uri).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(charge)).build(), HttpResponse.BodyHandlers.discarding(), Duration.ofSeconds(10));
             return reponse.statusCode() < 300 ? null : "réponse " + reponse.statusCode();
         } catch (IllegalArgumentException e) {
             return "adresse du webhook invalide";

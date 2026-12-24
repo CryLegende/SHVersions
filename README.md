@@ -58,7 +58,7 @@ Chaque version de Minecraft change ce que le proxy doit comprendre (connexion, c
 4. il remplace d'un coup le jar du proxy (renommage dans le même dossier, droits et propriétaire gardés). Le proxy en marche garde l'ancien fichier ; le jar est trouvé par la classe du serveur, aucun chemin n'est écrit en dur ;
 5. le proxy redémarre à `heure-redemarrage` (joueurs prévenus `annonces-minutes` avant, texte `redemarrage-annonce`), ou plus tôt s'il redémarre pour une autre raison.
 
-Les jars téléchargés vont dans `plugins/shversions/travail/`, vidé à la fin de chaque recherche. Un build qui rate son essai n'est pas posé, ni retenté avant le prochain démarrage du proxy. Les requêtes n'envoient aucune information sur le serveur.
+Les jars téléchargés vont dans `plugins/shversions/travail/`, vidé à la fin de chaque recherche. Un build qui rate son essai n'est pas posé, ni retenté avant le prochain démarrage du proxy. Les requêtes n'envoient aucune information sur le serveur. Un site a une minute pour répondre en entier, dix pour envoyer un jar : au-delà, la recherche s'arrête et reprend au tour suivant.
 
 ### Mise à jour de Floodgate
 

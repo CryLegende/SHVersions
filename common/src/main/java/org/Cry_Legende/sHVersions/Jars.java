@@ -107,8 +107,13 @@ public final class Jars {
     }
 
     public static String sha256(Path fichier) throws IOException {
+        return empreinte(fichier, "SHA-256");
+    }
+
+    /** Empreinte du fichier, en hexadécimal minuscule. */
+    static String empreinte(Path fichier, String algorithme) throws IOException {
         try (InputStream in = Files.newInputStream(fichier)) {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            MessageDigest md = MessageDigest.getInstance(algorithme);
             byte[] tampon = new byte[1 << 16];
             int lus;
             while ((lus = in.read(tampon)) > 0) {
