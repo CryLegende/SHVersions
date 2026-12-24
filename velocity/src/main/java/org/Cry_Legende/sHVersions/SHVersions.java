@@ -293,6 +293,9 @@ public class SHVersions {
             presents.add(nom);
             try {
                 Sonde.Reponse r = Sonde.interroger(serveur.getServerInfo().getAddress(), protocole, SONDE_DELAI_MS);
+                if (sArrete(r, reponses.get(nom))) {
+                    throw new IOException("ViaVersion n'y repond plus");
+                }
                 reponses.put(nom, new Reponse(r.acceptes(), Instant.now(), null, null));
                 signalerSansListe(nom, r);
             } catch (IOException e) {
@@ -305,6 +308,14 @@ public class SHVersions {
         reponses.keySet().removeIf(nom -> !presents.contains(nom));
         sansListe.removeIf(nom -> !presents.contains(nom));
         recalculer();
+    }
+
+    /**
+     * Un serveur qui s'arrête répond encore quelques secondes sans ViaVersion : prise au mot, cette réponse ne laisserait entrer que la
+     * version du serveur dans tout le réseau jusqu'à l'interrogation suivante. À la deuxième de suite, il ne donne vraiment plus sa liste.
+     */
+    static boolean sArrete(Sonde.Reponse r, Reponse avant) {
+        return !r.liste() && avant != null && avant.acceptes() != null && avant.acceptes().size() > 1 && avant.echec() == null;
     }
 
     /**
