@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHVersions;
 
+import org.Cry_Legende.socle.FusionYaml;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 

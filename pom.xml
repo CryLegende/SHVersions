@@ -4,6 +4,13 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <parent>
+        <groupId>org.Cry_Legende</groupId>
+        <artifactId>SHSocle-parent</artifactId>
+        <version>1.0</version>
+        <relativePath/>
+    </parent>
+
     <groupId>org.Cry_Legende</groupId>
     <artifactId>shversions-parent</artifactId>
     <version>1.3.0</version>
@@ -19,8 +26,7 @@
     </modules>
 
     <properties>
-        <java.version>25</java.version>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <socle.paquet>org.Cry_Legende.sHVersions.socle</socle.paquet>
     </properties>
 
     <build>
@@ -29,7 +35,6 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
-                    <version>3.13.0</version>
                     <configuration>
                         <release>${java.version}</release>
                         <!-- JDK 22+ desactive le traitement implicite des annotations.
@@ -38,16 +43,6 @@
                             <arg>-proc:full</arg>
                         </compilerArgs>
                     </configuration>
-                </plugin>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.5.2</version>
-                </plugin>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-shade-plugin</artifactId>
-                    <version>3.6.2</version>
                 </plugin>
             </plugins>
         </pluginManagement>

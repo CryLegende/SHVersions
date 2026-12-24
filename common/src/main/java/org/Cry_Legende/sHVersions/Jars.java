@@ -3,6 +3,7 @@ package org.Cry_Legende.sHVersions;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import org.Cry_Legende.socle.FusionYaml;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;

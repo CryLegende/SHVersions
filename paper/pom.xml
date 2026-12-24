@@ -36,6 +36,10 @@
                             <createDependencyReducedPom>false</createDependencyReducedPom>
                             <relocations>
                                 <relocation>
+                                    <pattern>org.Cry_Legende.socle</pattern>
+                                    <shadedPattern>${socle.paquet}</shadedPattern>
+                                </relocation>
+                                <relocation>
                                     <pattern>org.yaml.snakeyaml</pattern>
                                     <shadedPattern>org.Cry_Legende.shversions.libs.snakeyaml</shadedPattern>
                                 </relocation>
@@ -69,20 +73,20 @@
     <dependencies>
         <dependency>
             <groupId>org.Cry_Legende</groupId>
+            <artifactId>socle</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.Cry_Legende</groupId>
             <artifactId>shversions-common</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
-            <version>26.3.build.209-stable</version>
-            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
-            <version>5.11.3</version>
-            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

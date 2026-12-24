@@ -18,6 +18,7 @@ import com.velocitypowered.api.proxy.server.ServerPing;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.Cry_Legende.socle.FusionYaml;
 import org.slf4j.Logger;
 import org.yaml.snakeyaml.Yaml;
 
