@@ -5,18 +5,18 @@
 liste-serveurs: "&cSkyHand supporte {min} à {max}"
 
 # Joueur refusé à la connexion. {min}, {max}, {version} : sa version de Minecraft.
-connexion-refusee: "&7&l« &c&lSH &8&l» &7SkyHand accepte les versions de &c{min} &7à &c{max}&7.\n&7Ta version (&c{version}&7) n'est pas encore acceptée : choisis-en une autre dans ton launcher."
+connexion-refusee: "&7&l« &c&lSH &8&l» &7SkyHand accepte les versions de &c{min} &7à &c{max}&7.\n&7Votre version (&c{version}&7) n'est pas encore acceptée : choisissez-en une autre dans votre launcher."
 
 # Annonce aux joueurs avant le redémarrage qui met en service le nouveau Velocity. {minutes}, {version} : nouvelle
 # version de Minecraft.
 redemarrage-annonce: "&7&l« &e&lSH &8&l» &7Le proxy redémarre dans &e{minutes} min &7pour accepter Minecraft &e{version}&7."
 
 # Message des joueurs déconnectés par ce redémarrage. {version}
-redemarrage-deconnexion: "&7&l« &e&lSH &8&l» &7Redémarrage du proxy pour accepter Minecraft &e{version}&7.\n&7Reconnecte-toi dans une minute."
+redemarrage-deconnexion: "&7&l« &e&lSH &8&l» &7Redémarrage du proxy pour accepter Minecraft &e{version}&7.\n&7Reconnectez-vous dans une minute."
 
 # Les mêmes quand le proxy redémarre pour reprendre l'ancienne version d'une mise à jour annulée. {minutes}
 redemarrage-retour-annonce: "&7&l« &e&lSH &8&l» &7Le proxy redémarre dans &e{minutes} min&7."
-redemarrage-retour-deconnexion: "&7&l« &e&lSH &8&l» &7Redémarrage du proxy.\n&7Reconnecte-toi dans une minute."
+redemarrage-retour-deconnexion: "&7&l« &e&lSH &8&l» &7Redémarrage du proxy.\n&7Reconnectez-vous dans une minute."
 
 # /shversions sans argument ou avec une sous-commande inconnue. {subcommands} : sous-commandes permises.
 usage: "&7&l« &c&lSH &8&l» &7Utilisation : &c/shversions <{subcommands}>"
