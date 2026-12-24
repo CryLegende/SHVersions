@@ -64,7 +64,7 @@ public class SHVersions {
     private static final java.util.regex.Pattern COULEURS = java.util.regex.Pattern.compile("[&§][0-9a-fk-or]",
         java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final DateTimeFormatter HEURE_MINUTE = DateTimeFormatter.ofPattern("H:mm");
-    /** Dans la liste des serveurs : après MiniMOTD et PremiumVanish, avant hostname-whitelist (adresse refusée). */
+    /** Dans la liste des serveurs : après SHMotd et SHVanish, avant SHTrackDomains (adresse refusée). */
     private static final short ORDRE_LISTE = -32000;
     /** Refus à la connexion : tôt, après Floodgate (EARLY), avant les plugins d'authentification (NORMAL). */
     private static final short ORDRE_CONNEXION = 1100;
