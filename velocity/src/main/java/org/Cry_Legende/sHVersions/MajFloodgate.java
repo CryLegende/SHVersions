@@ -9,12 +9,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
-import java.util.stream.Stream;
 
 /**
  * Remplace le jar de Floodgate du proxy par le dernier build du site de GeyserMC, quand il est plus récent. Le jar est
@@ -264,13 +262,6 @@ final class MajFloodgate {
     }
 
     void nettoyer() throws IOException {
-        if (Files.notExists(travail)) {
-            return;
-        }
-        try (Stream<Path> tout = Files.walk(travail)) {
-            for (Path p : tout.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
-            }
-        }
+        Essai.effacer(travail);
     }
 }

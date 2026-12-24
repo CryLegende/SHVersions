@@ -69,7 +69,7 @@ class RetourProxyTest {
         Precedents p = new Precedents(plugins.resolve("shversions"), memoireEnMarche);
         p.garder("Velocity", jar);
         p.attendre("Velocity", jar, "4.5.0 b60", nouveau, "4.4.1 b57");
-        MiseAJour.poser(nouveau, jar);
+        Pose.poser(nouveau, jar, jar);
         enMarche.noter();
     }
 

@@ -2,13 +2,12 @@ package org.Cry_Legende.sHVersions;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.Cry_Legende.socle.Socle;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
-import org.bukkit.permissions.Permission;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
@@ -104,7 +103,7 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
 
     @Override
     public void onEnable() {
-        declarerPermissions();
+        Socle.demarrer(this);
         PluginCommand commande = getCommand("shversions");
         if (commande != null) {
             commande.setExecutor(this);
@@ -140,7 +139,7 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
     }
 
     private Chargement chargement() {
-        return new Chargement(getDataFolder().toPath(), SHVersions.class, getLogger()::info, getLogger()::warning);
+        return new Chargement(getDataFolder().toPath(), getLogger()::info, getLogger()::warning);
     }
 
     private Path dossierPlugins() {
@@ -585,15 +584,5 @@ public final class SHVersions extends JavaPlugin implements TabExecutor {
         }
         Component message = LEGACY.deserialize(texte);
         source.sendMessage(message);
-    }
-
-    /** Un premier chargement à chaud n'enregistre pas les permissions de plugin.yml : elles le sont ici quand il en manque. */
-    private void declarerPermissions() {
-        PluginManager gestion = getServer().getPluginManager();
-        for (Permission permission : getPluginMeta().getPermissions()) {
-            if (gestion.getPermission(permission.getName()) == null) {
-                gestion.addPermission(permission);
-            }
-        }
     }
 }

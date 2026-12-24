@@ -9,25 +9,13 @@ import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFileAttributeView;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,7 +25,6 @@ import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -50,8 +37,8 @@ final class MiseAJour {
 
     /** Nom de Velocity dans {@link Precedents}. */
     static final String VELOCITY = "Velocity";
-    /** Identifiant générique : aucune information sur le serveur dans les requêtes. */
-    private static final String AGENT = "velocity-version-check/1.0";
+    /** Taille maximale d'un jar : le client de Minecraft et Velocity en font quelques dizaines. */
+    private static final long TAILLE_MAX = 256L * 1024 * 1024;
     private static final String CLASSE_VERSIONS = "com/velocitypowered/api/network/ProtocolVersion.class";
     private static final Pattern BUILD = Pattern.compile("-b(\\d+)\\)");
 
@@ -114,8 +101,8 @@ final class MiseAJour {
     /** Ordre des versions de Velocity : 4.10.0 > 4.3.2-SNAPSHOT > 4.3.1 ; une version finale passe avant sa préversion. */
     static final Comparator<String> COMPARER_VERSIONS = Versions.ORDRE;
 
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
-        .followRedirects(HttpClient.Redirect.NORMAL).build();
+    /** Les adresses des jars sont données par Mojang et PaperMC, avec leur empreinte. */
+    private final Http http = new Http(null, TAILLE_MAX);
     private final Path dossier;
     private final Precedents precedents;
     /** Protocole de chaque version de Minecraft déjà lue (un jar du client par version et par démarrage du proxy). */
@@ -139,7 +126,7 @@ final class MiseAJour {
      */
     Bilan verifier(Path jarEnPlace, VersionVelocity enPlace, Predicate<String> connaitNom, IntPredicate connaitProto,
                    Sources sources, EssaiProxy.Testeur testeur) throws IOException, InterruptedException {
-        JsonObject manifeste = json(sources.manifeste()).getAsJsonObject();
+        JsonObject manifeste = http.json(sources.manifeste()).getAsJsonObject();
         String sortie = manifeste.getAsJsonObject("latest").get("release").getAsString();
         if (connaitNom.test(sortie)) {
             return bilan(Etat.A_JOUR, sortie, null, "le proxy connaît Minecraft " + sortie);
@@ -157,7 +144,7 @@ final class MiseAJour {
         }
         Build build = dernierBuild(enPlace.majeure(), sources);
         Build dejaPose = pose;
-        if (dejaPose != null && build != null && dejaPose.equals(build) && build.sha256().equalsIgnoreCase(sha256(jarEnPlace))) {
+        if (dejaPose != null && build != null && dejaPose.equals(build) && build.sha256().equalsIgnoreCase(Jars.sha256(jarEnPlace))) {
             return bilan(Etat.POSE, sortie, build, "déjà posé, en service au prochain redémarrage");
         }
         if (build == null || !build.plusRecentQue(enPlace)) {
@@ -187,7 +174,7 @@ final class MiseAJour {
             }
             precedents.garder(VELOCITY, jarEnPlace);
             precedents.attendre(VELOCITY, jarEnPlace, build.nom(), jar, enPlace.nom());
-            poser(jar, jarEnPlace);
+            Pose.poser(jar, jarEnPlace, jarEnPlace);
             pose = build;
             return bilan(Etat.POSE, sortie, build, "posé à la place de " + jarEnPlace.getFileName() + test);
         } finally {
@@ -213,11 +200,11 @@ final class MiseAJour {
         if (url == null) {
             throw new IOException(sortie + " absente du manifeste de Mojang");
         }
-        JsonObject client = json(url).getAsJsonObject().getAsJsonObject("downloads").getAsJsonObject("client");
+        JsonObject client = http.json(url).getAsJsonObject().getAsJsonObject("downloads").getAsJsonObject("client");
         Path jar = dossier.resolve("client-" + sortie + ".jar");
         try {
             Files.createDirectories(dossier);
-            String sha1 = telecharger(client.get("url").getAsString(), jar, "SHA-1");
+            String sha1 = http.telecharger(client.get("url").getAsString(), jar, "SHA-1");
             if (!sha1.equalsIgnoreCase(client.get("sha1").getAsString())) {
                 throw new IOException("empreinte du client " + sortie + " différente");
             }
@@ -240,7 +227,7 @@ final class MiseAJour {
 
     /** Dernier build d'un canal accepté, dans la version la plus récente de la même version majeure. */
     Build dernierBuild(int majeure, Sources sources) throws IOException, InterruptedException {
-        JsonObject familles = json(sources.projet()).getAsJsonObject().getAsJsonObject("versions");
+        JsonObject familles = http.json(sources.projet()).getAsJsonObject().getAsJsonObject("versions");
         List<String> versions = new ArrayList<>();
         for (Map.Entry<String, JsonElement> famille : familles.entrySet()) {
             for (JsonElement v : famille.getValue().getAsJsonArray()) {
@@ -252,7 +239,7 @@ final class MiseAJour {
         }
         versions.sort(COMPARER_VERSIONS.reversed());
         for (String version : versions) {
-            JsonArray builds = json(sources.projet() + "/versions/" + version + "/builds").getAsJsonArray();
+            JsonArray builds = http.json(sources.projet() + "/versions/" + version + "/builds").getAsJsonArray();
             Build meilleur = null;
             for (JsonElement e : builds) {
                 JsonObject b = e.getAsJsonObject();
@@ -277,7 +264,7 @@ final class MiseAJour {
     private Path telecharger(Build build) throws IOException, InterruptedException {
         Files.createDirectories(dossier);
         Path jar = dossier.resolve("velocity-" + build.version() + "-" + build.id() + ".jar");
-        String sha256 = telecharger(build.url(), jar, "SHA-256");
+        String sha256 = http.telecharger(build.url(), jar, "SHA-256");
         if (!sha256.equalsIgnoreCase(build.sha256())) {
             throw new IOException("empreinte de " + build.nom() + " différente de celle de PaperMC");
         }
@@ -327,105 +314,8 @@ final class MiseAJour {
         return chaines;
     }
 
-    /**
-     * Remplace le jar en place d'un coup (renommage dans le même dossier) : le proxy qui tourne garde l'ancien fichier
-     * ouvert, le prochain démarrage prend le nouveau. Droits et propriétaire de l'ancien jar gardés.
-     */
-    static void poser(Path nouveau, Path enPlace) throws IOException {
-        Path temporaire = enPlace.resolveSibling("." + enPlace.getFileName() + ".maj");
-        try {
-            Files.copy(nouveau, temporaire, StandardCopyOption.REPLACE_EXISTING);
-            PosixFileAttributeView vue = Files.getFileAttributeView(temporaire, PosixFileAttributeView.class);
-            if (vue != null) {
-                PosixFileAttributes ancien = Files.readAttributes(enPlace, PosixFileAttributes.class);
-                vue.setPermissions(ancien.permissions());
-                try {
-                    vue.setOwner(ancien.owner());
-                    vue.setGroup(ancien.group());
-                } catch (IOException | SecurityException e) {
-                    // Sans droit de changer de propriétaire, le fichier est au processus du proxy
-                }
-            }
-            Files.move(temporaire, enPlace, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporaire);
-        }
-    }
-
-    static String sha256(Path fichier) throws IOException {
-        try (InputStream in = Files.newInputStream(fichier)) {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] tampon = new byte[1 << 16];
-            int lus;
-            while ((lus = in.read(tampon)) > 0) {
-                md.update(tampon, 0, lus);
-            }
-            return HexFormat.of().formatHex(md.digest());
-        } catch (NoSuchAlgorithmException e) {
-            throw new IOException(e);
-        }
-    }
-
-    // ------------------------------------------------------------------ HTTP et fichiers
-
-    private JsonElement json(String url) throws IOException, InterruptedException {
-        HttpResponse<String> reponse = http.send(requete(url), HttpResponse.BodyHandlers.ofString());
-        if (reponse.statusCode() != 200) {
-            throw new IOException(url + " : HTTP " + reponse.statusCode());
-        }
-        try {
-            return JsonParser.parseString(reponse.body());
-        } catch (RuntimeException e) {
-            throw new IOException(url + " : réponse illisible");
-        }
-    }
-
-    /** Écrit le fichier en calculant son empreinte au passage. */
-    private String telecharger(String url, Path cible, String algorithme) throws IOException, InterruptedException {
-        HttpResponse<InputStream> reponse = http.send(requete(url), HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream in = reponse.body(); OutputStream out = Files.newOutputStream(cible)) {
-            if (reponse.statusCode() != 200) {
-                throw new IOException(url + " : HTTP " + reponse.statusCode());
-            }
-            MessageDigest md = MessageDigest.getInstance(algorithme);
-            byte[] tampon = new byte[1 << 16];
-            int lus;
-            while ((lus = in.read(tampon)) > 0) {
-                md.update(tampon, 0, lus);
-                out.write(tampon, 0, lus);
-            }
-            return HexFormat.of().formatHex(md.digest());
-        } catch (NoSuchAlgorithmException e) {
-            throw new IOException(e);
-        }
-    }
-
-    private static HttpRequest requete(String url) {
-        return HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(3)).header("User-Agent", AGENT)
-            .GET().build();
-    }
-
     /** Vide le dossier de travail : aucun jar téléchargé ne reste après une recherche. */
     void nettoyer() throws IOException {
-        supprimer(dossier);
-    }
-
-    private static void supprimer(Path chemin) throws IOException {
-        if (Files.notExists(chemin)) {
-            return;
-        }
-        try (Stream<Path> tout = Files.walk(chemin)) {
-            for (Path p : tout.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
-            }
-        }
-    }
-
-    private static int nombre(String texte) {
-        try {
-            return Integer.parseInt(texte);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        Essai.effacer(dossier);
     }
 }

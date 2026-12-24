@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -491,14 +490,7 @@ final class MajVia {
     }
 
     void nettoyer() throws IOException {
-        if (Files.notExists(travail)) {
-            return;
-        }
-        try (Stream<Path> tout = Files.walk(travail)) {
-            for (Path p : tout.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
-            }
-        }
+        Essai.effacer(travail);
     }
 
     /** Jar d'un plugin en place, pour /shversions status. */
