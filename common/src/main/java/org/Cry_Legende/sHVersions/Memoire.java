@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHVersions;
 
+import org.Cry_Legende.socle.FichierYaml;
 import org.Cry_Legende.socle.FusionYaml;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -77,7 +78,7 @@ public final class Memoire {
         try {
             Files.createDirectories(fichier.toAbsolutePath().getParent());
             Files.writeString(temporaire, ENTETE + new Yaml(options).dump(valeurs), StandardCharsets.UTF_8);
-            Fichiers.commeLeDossier(temporaire);
+            FichierYaml.commeLeDossier(temporaire);
             Files.move(temporaire, fichier, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             // Le plugin continue : au pire une annonce de plus au prochain démarrage

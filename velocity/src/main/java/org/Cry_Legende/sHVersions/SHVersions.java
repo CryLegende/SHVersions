@@ -16,16 +16,12 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerPing;
 import com.velocitypowered.api.scheduler.ScheduledTask;
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import org.Cry_Legende.socle.FusionYaml;
+import org.Cry_Legende.socle.FichierYaml;
 import org.slf4j.Logger;
-import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -183,8 +179,8 @@ public class SHVersions {
             settings = load();
         } catch (ConfigException e) {
             settings = disabled();
-            logger.error("Configuration illisible ({} : {}), plugin en pause jusqu'a /shversions reload", e.fichier,
-                e.getMessage(), e);
+            // Sans la trace : elle citerait la ligne fautive, qui peut porter l'adresse du webhook
+            logger.error("Configuration illisible ({} : {}), plugin en pause jusqu'a /shversions reload", e.fichier, e.getMessage());
             return;
         }
         planifier();
@@ -897,13 +893,9 @@ public class SHVersions {
 
     /** Lit les deux fichiers et valide tout avant de rendre les nouveaux réglages. */
     private Settings load() throws ConfigException {
-        Map<String, Object> config = read("config.yml");
+        Map<String, Object> config = read("config.yml", CONTENUS_CONFIG);
         Map<String, String> messages = jarMessages();
-        read("messages.yml").forEach((key, value) -> {
-            if (value != null) {
-                messages.put(key, String.valueOf(value));
-            }
-        });
+        messages.putAll(textes(read("messages.yml")));
         return parse(config, messages);
     }
 
@@ -1039,74 +1031,32 @@ public class SHVersions {
 
     /** Textes du messages.yml du jar : valeurs par défaut des clés absentes du fichier du serveur. */
     private Map<String, String> jarMessages() {
-        Map<String, String> result = new HashMap<>();
-        try (InputStream in = getClass().getResourceAsStream("/messages.yml")) {
-            if (in != null) {
-                Object parsed = new Yaml().load(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-                if (parsed instanceof Map<?, ?> map) {
-                    map.forEach((key, value) -> {
-                        if (key != null && value != null) {
-                            result.put(String.valueOf(key), String.valueOf(value));
-                        }
-                    });
-                }
-            }
-        } catch (IOException | RuntimeException e) {
+        try {
+            return textes(FichierYaml.lire("messages.yml", FichierYaml.duJar("messages.yml")));
+        } catch (IOException e) {
             logger.error("messages.yml du jar illisible", e);
+            return new HashMap<>();
         }
-        return result;
     }
 
-    /**
-     * Lit un fichier du dossier du plugin, créé depuis le jar s'il manque. Les options présentes dans le fichier du
-     * jar mais absentes de celui du serveur y sont ajoutées, avec leurs commentaires ; le reste du fichier ne change pas.
-     */
-    private Map<String, Object> read(String nom) throws ConfigException {
+    private static Map<String, String> textes(Map<String, Object> contenu) {
+        Map<String, String> textes = new HashMap<>();
+        contenu.forEach((cle, valeur) -> {
+            if (valeur != null) {
+                textes.put(cle, String.valueOf(valeur));
+            }
+        });
+        return textes;
+    }
+
+    /** Lit un fichier du dossier du plugin, créé depuis le jar s'il manque et complété par ses options nouvelles. */
+    private Map<String, Object> read(String nom, String... contenus) throws ConfigException {
         try {
-            if (Files.notExists(dataFolder)) {
-                Files.createDirectories(dataFolder);
-                Fichiers.commeLeDossier(dataFolder);
-            }
-            Path fichier = dataFolder.resolve(nom);
-            byte[] jar;
-            try (InputStream defaut = getClass().getResourceAsStream("/" + nom)) {
-                if (defaut == null) {
-                    throw new IOException(nom + " absent du jar");
-                }
-                jar = defaut.readAllBytes();
-            }
-            if (Files.notExists(fichier)) {
-                Files.write(fichier, jar);
-                Fichiers.commeLeDossier(fichier);
-            }
-            String texte = Files.readString(fichier, StandardCharsets.UTF_8);
-            if (!texte.isEmpty() && texte.charAt(0) == '﻿') {
-                texte = texte.substring(1);
-            }
-            Map<String, Object> contenu = new Yaml().load(texte);
-            if (contenu == null) {
-                throw new ConfigException(nom, "fichier vide", null);
-            }
-            FusionYaml.Resultat fusion = FusionYaml.completer(texte, new String(jar, StandardCharsets.UTF_8),
-                List.of(nom.equals("config.yml") ? CONTENUS_CONFIG : new String[0]));
-            if (fusion.erreur != null) {
-                logger.warn("{} : options nouvelles non ajoutees ({})", nom, fusion.erreur);
-            } else if (!fusion.ajouts.isEmpty()) {
-                try {
-                    Files.writeString(fichier, fusion.texte, StandardCharsets.UTF_8);
-                    contenu = new Yaml().load(fusion.texte);
-                    logger.info("{} : {} option(s) ajoutee(s) : {}", nom, fusion.ajouts.size(),
-                        String.join(", ", fusion.ajouts));
-                } catch (IOException e) {
-                    logger.warn("{} : ecriture impossible, options nouvelles non ajoutees ({})", nom, e.getMessage());
-                }
-            }
-            return contenu;
+            return FichierYaml.charger(dataFolder, nom, logger::info, logger::warn, contenus);
+        } catch (FichierYaml.Illisible e) {
+            throw new ConfigException(nom, (e.ligne() > 0 ? "ligne " + e.ligne() + " : " : "") + e.probleme(), e);
         } catch (IOException e) {
             throw new ConfigException(nom, e.getMessage(), e);
-        } catch (RuntimeException e) {
-            String message = String.valueOf(e.getMessage());
-            throw new ConfigException(nom, message.lines().findFirst().orElse(message), e);
         }
     }
 }

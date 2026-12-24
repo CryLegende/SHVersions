@@ -1,5 +1,7 @@
 package org.Cry_Legende.sHVersions;
 
+import org.Cry_Legende.socle.FichierYaml;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,7 +57,7 @@ final class Precedents {
     void garder(String nom, Path enPlace) throws IOException {
         if (attente(nom) == null) {
             Pose.poser(enPlace, jar(nom), enPlace);
-            Fichiers.commeLeDossier(dossier);
+            FichierYaml.commeLeDossier(dossier);
         }
     }
 

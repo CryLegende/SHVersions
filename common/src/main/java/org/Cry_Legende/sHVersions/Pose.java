@@ -1,5 +1,7 @@
 package org.Cry_Legende.sHVersions;
 
+import org.Cry_Legende.socle.FichierYaml;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,7 +46,7 @@ public final class Pose {
                         PosixFilePermission.OWNER_WRITE, PosixFilePermission.GROUP_READ,
                         PosixFilePermission.GROUP_WRITE, PosixFilePermission.OTHERS_READ);
                     vue.setPermissions(droits);
-                    Fichiers.commeLeDossier(temporaire);
+                    FichierYaml.commeLeDossier(temporaire);
                 }
             }
             Files.move(temporaire, cible, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
