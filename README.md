@@ -6,7 +6,7 @@
 
 *Garde le réseau ouvert aux nouvelles versions de Minecraft : versions acceptées affichées et vérifiées à la connexion, Velocity, Floodgate, ViaVersion et ViaBackwards mis à jour tout seuls, et une mise à jour ratée annulée toute seule.*
 
-<img src="https://img.shields.io/badge/Velocity-4.4.1-f2a900?style=for-the-badge" alt="Velocity 4.4.1"> <img src="https://img.shields.io/badge/Paper-26.3-1b6ac9?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Proxy%20%C2%B7%20Serveurs%20de%20jeu-3aa655?style=for-the-badge" alt="SkyHand Proxy et serveurs de jeu">
+<img src="https://img.shields.io/badge/Velocity-4.4.1-f2a900?style=for-the-badge" alt="Velocity 4.4.1"> <img src="https://img.shields.io/badge/Paper-26.4-1b6ac9?style=for-the-badge" alt="Paper 26.4"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Proxy%20%C2%B7%20Serveurs%20de%20jeu-3aa655?style=for-the-badge" alt="SkyHand Proxy et serveurs de jeu">
 
 </div>
 
@@ -136,6 +136,8 @@ Java 25 et Maven :
 ```bash
 mvn clean package
 ```
+
+Le pom parent et les classes communes viennent de [SHSocle](https://github.com/CryLegende/SHSocle) : `mvn install` dans son dossier avant la première compilation.
 
 Les jars sont générés dans `velocity/target/` (proxy) et `paper/target/` (serveurs de jeu).
 
