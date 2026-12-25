@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit;
 @Plugin(
     id = "shversions",
     name = "SHVersions",
-    version = "1.3.0",
+    version = "1.3.1",
     description = "Garde le réseau ouvert aux nouvelles versions de Minecraft : versions acceptées affichées et vérifiées à la connexion, Velocity, Floodgate, ViaVersion et ViaBackwards mis à jour tout seuls.",
     authors = {"Cry_Legende"}
 )
