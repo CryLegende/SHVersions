@@ -41,6 +41,12 @@ record Plage(SortedSet<Integer> protocoles, String min, String max, List<String>
             nomMax.apply(communs.last()), List.copyOf(new TreeSet<>(reponses.keySet())));
     }
 
+    /** La même plage sans les versions d'avant {@code protocole} ; inchangée s'il ne restait rien. */
+    Plage depuis(int protocole, IntFunction<String> nomMin) {
+        SortedSet<Integer> restent = protocoles.tailSet(protocole);
+        return restent.isEmpty() ? this : new Plage(restent, nomMin.apply(restent.first()), max, serveurs);
+    }
+
     boolean accepte(int protocole) {
         return protocoles.contains(protocole);
     }

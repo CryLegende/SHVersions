@@ -49,6 +49,7 @@ class SettingsTest {
         assertEquals("https://download.geysermc.org/v2/projects/floodgate", f.source());
         assertEquals(Set.of("download.geysermc.org"), f.hotes());
         assertEquals("", s.webhook());
+        assertNull(s.minimum());
     }
 
     @Test
@@ -106,7 +107,8 @@ class SettingsTest {
     @Test
     void lesTextesDuRetourSontLa() throws Exception {
         Map<String, String> m = messages();
-        for (String cle : List.of("essai-rate-velocity", "essai-impossible", "echec-velocity", "echec-floodgate", "echec-boucle", "suite-date", "suite-prochain",
+        for (String cle : List.of("version-minimum-rappel", "version-minimum-refus", "status-minimum-prevu", "status-minimum-en-vigueur",
+            "essai-rate-velocity", "essai-impossible", "echec-velocity", "echec-floodgate", "echec-boucle", "suite-date", "suite-prochain",
             "status-validation", "maj-essai-rate", "redemarrage-retour-annonce", "redemarrage-retour-deconnexion")) {
             assertTrue(m.containsKey(cle), cle);
         }

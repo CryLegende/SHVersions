@@ -6,12 +6,15 @@ import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PreLoginEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.network.ProtocolVersion;
+import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerPing;
@@ -26,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -39,18 +43,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 @Plugin(
     id = "shversions",
     name = "SHVersions",
-    version = "1.3.1",
+    version = "1.4.0",
     description = "Garde le réseau ouvert aux nouvelles versions de Minecraft : versions acceptées affichées et vérifiées à la connexion, Velocity, Floodgate, ViaVersion et ViaBackwards mis à jour tout seuls.",
-    authors = {"Cry_Legende"}
+    authors = {"Cry_Legende"},
+    dependencies = {@Dependency(id = "floodgate", optional = true)}
 )
 public class SHVersions {
 
@@ -71,7 +78,7 @@ public class SHVersions {
     private static final int SONDE_DELAI_MS = 3000;
     /** Sections de config.yml propres à chaque serveur : les exemples du jar n'y sont jamais ajoutés. */
     private static final String[] CONTENUS_CONFIG = {"versions.serveurs-ignores", "mise-a-jour.canaux",
-        "mise-a-jour.annonces-minutes", "floodgate.hotes-autorises"};
+        "mise-a-jour.annonces-minutes", "floodgate.hotes-autorises", "version-minimum.rappel-pas-sur"};
 
     /**
      * Réglages du dernier chargement valide, remplacés d'un bloc.
@@ -84,7 +91,7 @@ public class SHVersions {
     record Settings(Set<String> serveursIgnores, int intervalleSecondes, boolean listeServeurs, boolean refuser,
                     boolean majActive, int majIntervalleMinutes, MiseAJour.Sources sources, boolean testDemarrage, int validation,
                     LocalTime heureRedemarrage, ZoneId fuseau, List<Integer> annonces, ReglagesFloodgate floodgate,
-                    String webhook, String nomWebhook, Map<String, String> messages) {
+                    String webhook, String nomWebhook, Map<String, String> messages, Minimum minimum) {
     }
 
     /**
@@ -109,6 +116,10 @@ public class SHVersions {
 
     /** Texte de la liste des serveurs déjà mis en forme pour cette plage et ces réglages. */
     private record TexteListe(Plage plage, Settings settings, String texte) {
+    }
+
+    /** La plage réduite à la version minimum, calculée une fois par plage. */
+    private record Restreinte(Plage de, Minimum minimum, Plage plage) {
     }
 
     static final class ConfigException extends Exception {
@@ -146,6 +157,9 @@ public class SHVersions {
     private volatile MiseAJour.Bilan bilan;
     private volatile ZonedDateTime redemarrageA;
     private volatile TexteListe texteListe;
+    private volatile Restreinte restreinte;
+    /** Jour du dernier rappel de version envoyé à chaque joueur (rappels.yml). */
+    private final Memoire rappels;
     private volatile String sortieSignalee;
     private ScheduledFuture<?> tacheSondes;
     private ScheduledFuture<?> tacheMaj;
@@ -159,6 +173,7 @@ public class SHVersions {
         this.travail = dataFolder.resolve("travail");
         this.memoire = new Memoire(dataFolder.resolve("etat.yml"));
         this.precedents = new Precedents(dataFolder, memoire);
+        this.rappels = new Memoire(dataFolder.resolve("rappels.yml"));
         this.miseAJour = new MiseAJour(travail, precedents);
         this.retour = new RetourProxy(precedents, memoire);
         // Dès le chargement : un démarrage qui n'irait pas au bout est quand même compté
@@ -184,6 +199,7 @@ public class SHVersions {
             return;
         }
         planifier();
+        annoncerMinimum(settings);
         if (!aValider.isEmpty()) {
             fil.execute(this::controlerDemarrage);
             fil.schedule(this::validerDemarrage, settings.validation(), TimeUnit.MINUTES);
@@ -202,7 +218,7 @@ public class SHVersions {
     @Subscribe(priority = ORDRE_LISTE)
     public void onPing(ProxyPingEvent event) {
         Settings s = settings;
-        Plage p = plage;
+        Plage p = s == null ? null : enVigueur(s.minimum());
         if (s == null || !s.listeServeurs() || p == null) {
             return;
         }
@@ -225,22 +241,127 @@ public class SHVersions {
             .version(new ServerPing.Version(acceptee ? version.getProtocol() : -1, texte)).build());
     }
 
-    /** Version non acceptée par le réseau : refusée avant l'authentification, avec la plage acceptée. */
+    /**
+     * Refus avant l'authentification : version plus ancienne que la version minimum une fois la date venue, ou version que le réseau
+     * n'accepte pas. Un joueur Bedrock n'est jamais concerné par la version minimum.
+     */
     @Subscribe(priority = ORDRE_CONNEXION)
     public void onPreLogin(PreLoginEvent event) {
         Settings s = settings;
-        Plage p = plage;
-        if (s == null || !s.refuser() || p == null || !event.getResult().isAllowed()) {
+        if (s == null || !event.getResult().isAllowed()) {
             return;
         }
         ProtocolVersion version = event.getConnection().getProtocolVersion();
-        if (!version.isUnknown() && p.accepte(version.getProtocol())) {
+        Minimum m = s.minimum();
+        // Floodgate force le mode hors ligne de ses joueurs juste avant : les deux ensemble désignent un joueur Bedrock
+        if (m != null && event.getResult().isForceOfflineMode() && bedrock(() -> Bedrock.pseudo(event.getUsername()))) {
+            m = null;
+        }
+        if (m != null && m.enVigueur(Instant.now()) && m.concerne(version) && minimumApplicable(m)) {
+            logger.info("{} refuse : Minecraft {} (protocole {}), version minimum {}", event.getUsername(), nom(version),
+                version.getProtocol(), m.version());
+            refuser(event, remplirMinimum(text(s.messages(), "version-minimum-refus"), m, version));
+            return;
+        }
+        Plage p = enVigueur(m);
+        if (!s.refuser() || p == null || !version.isUnknown() && p.accepte(version.getProtocol())) {
             return;
         }
         logger.info("{} refuse : Minecraft {} (protocole {}), versions acceptees {} a {}", event.getUsername(),
             nom(version), version.getProtocol(), p.min(), p.max());
-        event.setResult(PreLoginEvent.PreLoginComponentResult.denied(
-            LEGACY.deserialize(remplir(text(s.messages(), "connexion-refusee"), p, version))));
+        refuser(event, remplir(text(s.messages(), "connexion-refusee"), p, version));
+    }
+
+    private static void refuser(PreLoginEvent event, String texte) {
+        event.setResult(PreLoginEvent.PreLoginComponentResult.denied(LEGACY.deserialize(texte)));
+    }
+
+    // ------------------------------------------------------------------ version minimum
+
+    /** Après l'arrivée sur un serveur : le rappel aux joueurs dont la version ne passera plus. */
+    @Subscribe
+    public void onArrivee(ServerPostConnectEvent event) {
+        Settings s = settings;
+        Player joueur = event.getPlayer();
+        if (s == null || s.minimum() == null || s.minimum().rappelJours() == 0 || !s.minimum().concerne(joueur.getProtocolVersion())) {
+            return;
+        }
+        proxy.getScheduler().buildTask(this, () -> rappeler(joueur)).delay(s.minimum().delaiSecondes(), TimeUnit.SECONDS).schedule();
+    }
+
+    private void rappeler(Player joueur) {
+        Settings s = settings;
+        Minimum m = s.minimum();
+        Instant maintenant = Instant.now();
+        ProtocolVersion version = joueur.getProtocolVersion();
+        String serveur = joueur.getCurrentServer().map(c -> c.getServerInfo().getName().toLowerCase(Locale.ROOT)).orElse(null);
+        if (m == null || m.rappelJours() == 0 || m.enVigueur(maintenant) || !m.concerne(version) || !minimumApplicable(m)
+            || !joueur.isActive() || serveur == null || m.pasSur().contains(serveur)
+            || bedrock(() -> Bedrock.joueur(joueur.getUniqueId()))) {
+            return;
+        }
+        if (noterRappel(rappels, joueur.getUniqueId(), LocalDate.ofInstant(maintenant, m.date().getZone()), m.rappelJours())) {
+            joueur.sendMessage(LEGACY.deserialize(remplirMinimum(text(s.messages(), "version-minimum-rappel"), m, version)));
+        }
+    }
+
+    /** Vrai, et noté, si ce joueur n'a pas eu de rappel depuis {@code tousLesJours} jours : un rappel par jour quand il vaut 1. */
+    static boolean noterRappel(Memoire rappels, UUID joueur, LocalDate jour, int tousLesJours) {
+        synchronized (rappels) {
+            String dernier = rappels.lire(joueur.toString());
+            // Les dates s'écrivent année-mois-jour : leur ordre est celui du texte
+            if (dernier != null && dernier.compareTo(jour.minusDays(tousLesJours).toString()) > 0) {
+                return false;
+            }
+            rappels.retenir(joueur.toString(), jour.toString());
+            return true;
+        }
+    }
+
+    private boolean bedrock(BooleanSupplier question) {
+        if (!proxy.getPluginManager().isLoaded("floodgate")) {
+            return false;
+        }
+        try {
+            return question.getAsBoolean();
+        } catch (RuntimeException | LinkageError e) {
+            logger.warn("Floodgate ne dit pas si ce joueur est sur Bedrock : {}", e.toString());
+            return false;
+        }
+    }
+
+    /** Une version minimum que le réseau n'accepte pas fermerait la porte à tout le monde : elle est alors laissée de côté. */
+    private boolean minimumApplicable(Minimum m) {
+        Plage p = plage;
+        return p == null || p.protocoles().last() >= m.protocole();
+    }
+
+    /** Les versions acceptées en ce moment : à partir de la date, celles d'en dessous de la version minimum en sortent. */
+    private Plage enVigueur(Minimum m) {
+        Plage p = plage;
+        if (p == null || m == null || !m.enVigueur(Instant.now())) {
+            return p;
+        }
+        Restreinte r = restreinte;
+        if (r == null || r.de() != p || r.minimum() != m) {
+            restreinte = r = new Restreinte(p, m, p.depuis(m.protocole(), SHVersions::nomMin));
+        }
+        return r.plage();
+    }
+
+    private String remplirMinimum(String texte, Minimum m, ProtocolVersion version) {
+        Plage p = plage;
+        return texte.replace("{version}", nom(version)).replace("{minimum}", m.version())
+            .replace("{max}", p == null ? ProtocolVersion.MAXIMUM_VERSION.getMostRecentSupportedVersion() : p.max())
+            .replace("{date}", m.jour()).replace("{heure}", m.heure());
+    }
+
+    private void annoncerMinimum(Settings s) {
+        Minimum m = s.minimum();
+        if (m != null) {
+            logger.info("Version minimum : Minecraft {} a partir du {} ({})", m.version(), m.date().format(HEURE),
+                m.enVigueur(Instant.now()) ? "en vigueur" : "rappel dans le chat d'ici la");
+        }
     }
 
     // ------------------------------------------------------------------ tâches de fond
@@ -776,6 +897,11 @@ public class SHVersions {
         send(source, m, p == null ? "status-plage-inconnue" : "status-plage",
             "{min}", p == null ? "" : p.min(), "{max}", p == null ? "" : p.max(),
             "{serveurs}", p == null ? "" : String.join(", ", p.serveurs()));
+        Minimum minimum = s.minimum();
+        if (minimum != null) {
+            send(source, m, minimum.enVigueur(Instant.now()) ? "status-minimum-en-vigueur" : "status-minimum-prevu",
+                "{minimum}", minimum.version(), "{date}", minimum.date().format(HEURE));
+        }
         new TreeMap<>(reponses).forEach((nom, r) -> {
             if (r.acceptes() == null) {
                 send(source, m, "status-serveur-muet", "{serveur}", nom, "{erreur}", String.valueOf(r.erreur()));
@@ -844,6 +970,7 @@ public class SHVersions {
         }
         settings = next;
         planifier();
+        annoncerMinimum(next);
         logger.info("Configuration rechargee (liste des serveurs : {}, refus a la connexion : {}, mise a jour : {})",
             next.listeServeurs(), next.refuser(), next.majActive());
         send(source, next.messages(), "reload-ok");
@@ -871,7 +998,7 @@ public class SHVersions {
     }
 
     /** Version du proxy qui porte ce nom de version de Minecraft, {@code null} si le proxy ne la connaît pas. */
-    private static ProtocolVersion versionNommee(String nom) {
+    static ProtocolVersion versionNommee(String nom) {
         for (ProtocolVersion v : ProtocolVersion.SUPPORTED_VERSIONS) {
             if (v.getVersionsSupportedBy().contains(nom)) {
                 return v;
@@ -899,7 +1026,7 @@ public class SHVersions {
     private Settings disabled() {
         return new Settings(Set.of(), 300, false, false, false, 60, new MiseAJour.Sources("", "", Set.of()), true, 5, null, ZoneId.systemDefault(),
             List.of(), new ReglagesFloodgate(false, 10, 360, true, true, "https://download.geysermc.org/v2/projects/floodgate",
-                Set.of("download.geysermc.org"), 64L * 1024 * 1024), "", "SkyHand", jarMessages());
+                Set.of("download.geysermc.org"), 64L * 1024 * 1024), "", "SkyHand", jarMessages(), null);
     }
 
     /** Lit les deux fichiers et valide tout avant de rendre les nouveaux réglages. */
@@ -979,7 +1106,8 @@ public class SHVersions {
             !Boolean.FALSE.equals(versions.get("refuser-a-la-connexion")), !Boolean.FALSE.equals(maj.get("actif")),
             majIntervalle, sources, !Boolean.FALSE.equals(maj.get("test-de-demarrage")), validation, heure, fuseau,
             List.copyOf(annonces), floodgate(config), String.valueOf(discord.get("webhook") == null ? "" : discord.get("webhook")).trim(),
-            String.valueOf(discord.get("nom") == null ? "SkyHand" : discord.get("nom")).trim(), Map.copyOf(messages));
+            String.valueOf(discord.get("nom") == null ? "SkyHand" : discord.get("nom")).trim(), Map.copyOf(messages),
+            Minimum.lire(config));
     }
 
     private static String adresse(Map<?, ?> section, String cle, String defaut) throws ConfigException {

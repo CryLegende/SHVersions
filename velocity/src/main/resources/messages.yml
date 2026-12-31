@@ -7,6 +7,13 @@ liste-serveurs: "&cSkyHand supporte {min} à {max}"
 # Joueur refusé à la connexion. {min}, {max}, {version} : sa version de Minecraft.
 connexion-refusee: "&7&l« &c&lSH &8&l» &7SkyHand accepte les versions de &c{min} &7à &c{max}&7.\n&7Votre version (&c{version}&7) n'est pas encore acceptée : choisissez-en une autre dans votre launcher."
 
+# Version minimum (version-minimum dans config.yml). {version} : celle du joueur, {minimum} : la version minimum,
+# {max} : la plus récente acceptée, celle à choisir, {date} : « 1er février », {heure} : « 06:00 ».
+# Rappel dans le chat avant la date.
+version-minimum-rappel: "&7&l« &6&lSH &8&l» &7Vous jouez en Minecraft &6{version}&7.\n&7À partir du &6{date}&7, il faudra la &6{minimum} &7ou plus récente.\n&7Dans votre lanceur, choisissez la &a{max}&7, puis Jouer.\n&8Lanceur officiel : Installations, Nouvelle installation."
+# Joueur refusé à la connexion à partir de la date.
+version-minimum-refus: "&7&l« &c&lSH &8&l» &7Depuis le {date}, SkyHand demande Minecraft &c{minimum} &7ou plus récent.\n&7Vous jouez en &c{version}&7.\n\n&7Dans votre lanceur, choisissez la &a{max}&7,\n&7lancez le jeu, puis revenez sur le serveur.\n&8Lanceur officiel : Installations, Nouvelle installation."
+
 # Annonce aux joueurs avant le redémarrage qui met en service le nouveau Velocity. {minutes}, {version} : nouvelle
 # version de Minecraft.
 redemarrage-annonce: "&7&l« &e&lSH &8&l» &7Le proxy redémarre dans &e{minutes} min &7pour accepter Minecraft &e{version}&7."
@@ -24,6 +31,9 @@ usage: "&7&l« &c&lSH &8&l» &7Utilisation : &c/shversions <{subcommands}>"
 # /shversions status
 status-plage: "&7&l« &a&lSH &8&l» &7Versions acceptées : &a{min} &7à &a{max} &7({serveurs})."
 status-plage-inconnue: "&7&l« &e&lSH &8&l» &7Versions acceptées : &epas encore connues&7 (aucun serveur n'a répondu)."
+# {minimum}, {date} : la version minimum prévue ou en vigueur.
+status-minimum-prevu: "&7&l« &e&lSH &8&l» &7Version minimum : &e{minimum}&7 à partir du &e{date}&7, rappel en jeu d'ici là."
+status-minimum-en-vigueur: "&7&l« &e&lSH &8&l» &7Version minimum : &a{minimum}&7, exigée depuis le &a{date}&7."
 # {serveur}, {min}, {max}, {date} : dernière réponse.
 status-serveur: "&8  ▪ &7{serveur} : &a{min} &7à &a{max} &8(réponse du {date})"
 status-serveur-eteint: "&8  ▪ &7{serveur} : &e{min} &7à &e{max} &8(ne répond plus, dernière réponse du {date})"

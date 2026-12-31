@@ -9,6 +9,8 @@
 #   (« SkyHand supporte 1.19.4 à 26.4 »). Un joueur dont la version n'est pas acceptée le voit en rouge à la place
 #   des barres de connexion.
 #   Connexion : ce joueur est refusé tout de suite avec connexion-refusee, avant l'authentification.
+# Version minimum prévue : jusqu'à la date, les joueurs plus anciens ont un rappel dans le chat ; à partir de la date, ils
+# sont refusés à la connexion, sans rien à changer ni redémarrage. Les joueurs Bedrock ne sont pas concernés.
 # La console signale une fois par version la dernière version de Minecraft que le proxy accepte mais que des serveurs
 # refusent encore (ViaVersion à mettre à jour sur ces serveurs).
 #
@@ -56,6 +58,23 @@ versions:
   liste-serveurs: true
   # Refuse à la connexion un joueur dont la version n'est pas acceptée (texte connexion-refusee).
   refuser-a-la-connexion: true
+
+version-minimum:
+  # Version de Minecraft exigée à partir de la date ci-dessous, par exemple "1.21.6". Vide : aucune.
+  version: ""
+  # Jour et heure à partir desquels les versions plus anciennes sont refusées (texte version-minimum-refus). Un joueur
+  # déjà connecté à ce moment-là reste en jeu.
+  date: "01/02/2027 06:00"
+  # Fuseau de cette date.
+  fuseau: "Europe/Paris"
+  # Avant la date, rappel dans le chat (texte version-minimum-rappel) aux joueurs plus anciens : une fois tous les tant
+  # de jours par joueur. 1 : une fois par jour. 0 : aucun rappel.
+  rappel-jours: 1
+  # Secondes entre l'arrivée sur un serveur et le rappel.
+  rappel-delai-secondes: 8
+  # Serveurs du proxy où le rappel n'est pas envoyé.
+  rappel-pas-sur:
+    - login
 
 mise-a-jour:
   # Cherche et pose un nouveau Velocity quand la dernière version de Minecraft n'est pas connue du proxy.
